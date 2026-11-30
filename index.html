@@ -1,136 +1,191 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mental Math & Pre-Calc — Trainer</title>
-
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-
-  <!-- Fonts: Inter + JetBrains Mono -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-
-  <!-- KaTeX for crisp math rendering -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" crossorigin="anonymous">
+  <title>Mental Math</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" crossorigin="anonymous" />
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" crossorigin="anonymous"></script>
-
   <style>
     :root {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --bg: #111111;
+      --fg: #eaeaea;
+      --fg-muted: #777777;
+      --fg-answer: #d4a359;
+      --border: #262626;
+      --border-hover: #4a4a4a;
+      --active-bg: #eaeaea;
+      --active-fg: #111111;
     }
-    .font-mono {
-      font-family: 'JetBrains Mono', monospace;
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
     }
-    /* Scale questions and revealed answers for center-stage legibility */
-    .math-stage .katex,
-    .math-stage.math-answer {
-      font-size: clamp(2.1rem, 5.2vw, 4.25rem);
+
+    html,
+    body {
+      height: 100%;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+    }
+
+    .math_stage {
+      min-height: 5.5rem;
+      max-width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: var(--fg);
+    }
+
+    .math_stage .katex,
+    .math_stage.is_answer {
+      font-size: clamp(2.25rem, 5.2vw, 4.25rem);
       line-height: 1.2;
     }
-    /* Custom subtle scrollbars if viewport is very small */
-    ::-webkit-scrollbar {
-      width: 4px;
-      height: 4px;
+
+    .math_stage.is_answer {
+      color: var(--fg-answer);
     }
-    ::-webkit-scrollbar-track {
-      background: #09090b;
+
+    .math_stage.is_empty {
+      font-size: 1rem;
+      color: var(--fg-muted);
     }
-    ::-webkit-scrollbar-thumb {
-      background: #27272a;
+
+    .prompt_text {
+      margin-top: 16px;
+      height: 1.5rem;
+      line-height: 1.5rem;
+      font-size: 0.95rem;
+      color: var(--fg-muted);
+    }
+
+    .prompt_text.is_hidden {
+      visibility: hidden;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 14px 20px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .category_bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .category_btn {
+      appearance: none;
+      background: transparent;
+      color: var(--fg-muted);
+      border: 1px solid var(--border);
       border-radius: 2px;
+      padding: 5px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+
+    .category_btn:hover {
+      border-color: var(--border-hover);
+      color: var(--fg);
+    }
+
+    .category_btn.is_active {
+      background: var(--active-bg);
+      color: var(--active-fg);
+      border-color: var(--active-bg);
     }
   </style>
 </head>
-<body class="bg-zinc-950 text-zinc-100 h-screen w-screen overflow-hidden flex flex-col justify-between select-none antialiased">
-
-  <!-- 1. TOP BAR: Keyboard Controls -->
-  <header class="w-full border-b border-zinc-900 px-4 sm:px-6 py-3 flex items-center justify-center bg-zinc-950/90 z-10">
-    <p class="text-[11px] font-mono text-zinc-500 text-center">
-      <kbd class="px-1.5 py-0.5 bg-zinc-900 border border-zinc-800 rounded text-zinc-300">Space</kbd> to reveal
-      <span class="mx-2 text-zinc-700">·</span>
-      <kbd class="px-1.5 py-0.5 bg-zinc-900 border border-zinc-800 rounded text-zinc-300">Space</kbd> again for the next question
-    </p>
-  </header>
-
-  <!-- 2. CENTER STAGE: Pure Math Expression & Prompt -->
-  <main class="flex-1 flex flex-col items-center justify-center px-4 relative overflow-hidden">
-    <div
-      id="stageCard"
-      class="w-full max-w-4xl rounded-2xl border border-zinc-900 bg-zinc-950 px-6 py-10 sm:py-14 flex flex-col items-center justify-center text-center transition-colors duration-150"
-    >
-      <!-- Metadata Pill Row: Category Name + Expected Answer Type Badge -->
-      <div class="flex items-center gap-2 mb-6">
-        <span id="categoryBadge" class="px-2.5 py-0.5 rounded text-[11px] font-mono uppercase tracking-widest bg-zinc-900 text-zinc-400 border border-zinc-800">
-          CATEGORY
-        </span>
-        <span id="answerTypeBadge" class="px-2.5 py-0.5 rounded text-[11px] font-mono uppercase tracking-widest bg-zinc-900 text-amber-400/90 border border-zinc-800">
-          INTEGER
-        </span>
-      </div>
-
-      <!-- KaTeX Rendered Expression -->
-      <div id="mathContainer" class="math-stage min-h-[5.5rem] flex items-center justify-center px-2 font-mono font-medium text-zinc-50 overflow-x-auto max-w-full">
-        <!-- Rendered by KaTeX -->
-      </div>
-
-      <!-- Crisp 1-4 Word Prompt Specifier -->
-      <p id="promptText" class="mt-5 text-base sm:text-lg font-medium tracking-tight text-zinc-400">
-        Evaluate
-      </p>
-
-    </div>
+<body>
+  <main>
+    <div id="math_container" class="math_stage"></div>
+    <p id="prompt_text" class="prompt_text is_hidden"></p>
   </main>
 
-  <!-- 3. BOTTOM TRAY: Category Toggle Pills -->
-  <footer class="w-full border-t border-zinc-900 bg-zinc-950/95 px-4 sm:px-6 py-3.5 z-10">
-    <div class="max-w-6xl mx-auto flex flex-col gap-2.5">
-      <div class="flex items-center justify-between">
-        <span class="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
-          Active Question Generators
-        </span>
-        <div class="flex items-center gap-2">
-          <button
-            id="allOnBtn"
-            type="button"
-            class="text-[11px] font-mono text-zinc-400 hover:text-zinc-100 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition-colors"
-          >
-            All On
-          </button>
-          <button
-            id="allOffBtn"
-            type="button"
-            class="text-[11px] font-mono text-zinc-400 hover:text-zinc-100 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition-colors"
-          >
-            All Off
-          </button>
-          <button
-            id="resetCoreBtn"
-            type="button"
-            class="text-[11px] font-mono text-zinc-400 hover:text-zinc-100 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition-colors"
-          >
-            Reset to Core
-          </button>
-        </div>
-      </div>
-
-      <!-- 4 Category Pills Grid -->
-      <div id="categoryGrid" class="flex flex-wrap gap-1.5">
-        <!-- Populated dynamically -->
-      </div>
-    </div>
+  <footer>
+    <div id="category_bar" class="category_bar"></div>
   </footer>
 
   <script>
-    /********************************************************************
-     * 1. UTILITY HELPERS FOR DETERMINISTIC "NICE INTEGER" MATH
-     ********************************************************************/
-    const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
-    const choice = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    /**
+     * @typedef {Object} Question
+     * @property {string} category_id
+     * @property {string} latex
+     * @property {string} prompt
+     * @property {number|boolean} answer
+     */
 
-    const isPrime = (n) => {
+    /**
+     * @typedef {Object} CategorySpec
+     * @property {string} id
+     * @property {string} label
+     * @property {boolean} default_on
+     * @property {function(): Question} generate
+     */
+
+    /**
+     * @typedef {Object} AppState
+     * @property {Set<string>} active_categories
+     * @property {Question|null} current_question
+     * @property {boolean} is_revealed
+     */
+
+    /**
+     * Returns a uniformly distributed integer in [min, max].
+     * @param {number} min
+     * @param {number} max
+     * @returns {number}
+     */
+    function rand_int(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    /**
+     * Returns a random element from a non-empty array.
+     * @template T
+     * @param {T[]} items
+     * @returns {T}
+     */
+    function pick_random(items) {
+      return items[Math.floor(Math.random() * items.length)];
+    }
+
+    /**
+     * Checks primality by trial division using 6k +- 1 candidates.
+     * @param {number} n
+     * @returns {boolean}
+     */
+    function is_prime(n) {
       if (n < 2) return false;
       if (n === 2 || n === 3) return true;
       if (n % 2 === 0 || n % 3 === 0) return false;
@@ -138,264 +193,250 @@
         if (n % i === 0 || n % (i + 2) === 0) return false;
       }
       return true;
-    };
-
-    /********************************************************************
-     * 2. FOUR CORE MATH QUESTION GENERATORS
-     ********************************************************************/
-    const CATEGORIES = [
-      {
-        id: 'MULT',
-        label: 'Times Tables',
-        defaultOn: true,
-        generate() {
-          const factors = [3, 4, 5, 6, 7, 8, 9, 11, 12];
-          const a = choice(factors);
-          // At most one factor may be below 5, avoiding the easiest low-by-low products.
-          const b = a < 5 ? choice(factors.filter(n => n >= 5)) : choice(factors);
-          const product = a * b;
-
-          if (choice(['multiply', 'divide']) === 'divide') {
-            return {
-              latex: `${product} \\div ${a}`,
-              answer: b,
-              answerType: 'INTEGER'
-            };
-          }
-
-          return {
-            latex: `${a} \\times ${b}`,
-            answer: product,
-            answerType: 'INTEGER'
-          };
-        }
-      },
-      {
-        id: 'POW_ROOT',
-        label: 'Powers / Roots',
-        defaultOn: true,
-        generate() {
-          const mode = choice(['sq', 'cube', 'pow2', 'sqrt', 'cbrt']);
-          if (mode === 'sq') {
-            const n = randInt(2, 30);
-            return { latex: `${n}^2`, prompt: 'Evaluate', answer: n * n, answerType: 'INTEGER' };
-          }
-          if (mode === 'cube') {
-            const n = randInt(2, 10);
-            return { latex: `${n}^3`, prompt: 'Evaluate', answer: n * n * n, answerType: 'INTEGER' };
-          }
-          if (mode === 'pow2') {
-            const n = randInt(1, 12);
-            return { latex: `2^{${n}}`, prompt: 'Evaluate', answer: 1 << n, answerType: 'INTEGER' };
-          }
-          if (mode === 'sqrt') {
-            const n = randInt(4, 30);
-            return { latex: `\\sqrt{${n * n}}`, prompt: 'Principal root?', answer: n, answerType: 'INTEGER' };
-          }
-          const n = randInt(2, 10);
-          return { latex: `\\sqrt[3]{${n * n * n}}`, prompt: 'Cube root?', answer: n, answerType: 'INTEGER' };
-        }
-      },
-      {
-        id: 'ALG_LOG',
-        label: 'Logarithms',
-        defaultOn: true,
-        generate() {
-          const specs = [
-            { base: 2, kMin: -5, kMax: 8 },
-            { base: 3, kMin: -3, kMax: 4 },
-            { base: 4, kMin: -3, kMax: 4 },
-            { base: 5, kMin: -3, kMax: 3 },
-            { base: 10, kMin: -3, kMax: 5 }
-          ];
-          const { base, kMin, kMax } = choice(specs);
-          const k = randInt(kMin, kMax);
-          let argLatex;
-          if (k >= 0) {
-            argLatex = `${Math.pow(base, k)}`;
-          } else {
-            argLatex = `\\frac{1}{${Math.pow(base, Math.abs(k))}}`;
-          }
-          return {
-            latex: `\\log_{${base}}\\left(${argLatex}\\right)`,
-            prompt: 'Evaluate',
-            answer: k,
-            answerType: 'INTEGER'
-          };
-        }
-      },
-      {
-        id: 'PRIME',
-        label: 'Is Prime',
-        defaultOn: true,
-        generate() {
-          const shouldBePrime = Math.random() < 0.5;
-          // Odd integers from 11 through 143, balanced between primes and composites.
-          let n = randInt(5, 71) * 2 + 1;
-          while (isPrime(n) !== shouldBePrime) {
-            n = randInt(5, 71) * 2 + 1;
-          }
-          return {
-            latex: `${n}`,
-            prompt: 'Is this number prime?',
-            answer: shouldBePrime,
-            answerType: 'TRUE / FALSE'
-          };
-        }
-      }
-    ];
-
-    /********************************************************************
-     * 3. APPLICATION STATE & UI CONTROLLER
-     ********************************************************************/
-    const state = {
-      activeCategories: new Set(CATEGORIES.filter(c => c.defaultOn).map(c => c.id)),
-      currentQuestion: null,
-      isRevealed: false
-    };
-
-    // DOM Elements
-    const stageCard = document.getElementById('stageCard');
-    const categoryBadge = document.getElementById('categoryBadge');
-    const answerTypeBadge = document.getElementById('answerTypeBadge');
-    const mathContainer = document.getElementById('mathContainer');
-    const promptText = document.getElementById('promptText');
-    const categoryGrid = document.getElementById('categoryGrid');
-    const allOnBtn = document.getElementById('allOnBtn');
-    const allOffBtn = document.getElementById('allOffBtn');
-    const resetCoreBtn = document.getElementById('resetCoreBtn');
-
-    function renderCategoryPills() {
-      categoryGrid.innerHTML = '';
-      CATEGORIES.forEach(cat => {
-        const isActive = state.activeCategories.has(cat.id);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = isActive
-          ? 'px-2.5 py-1 rounded-md text-xs font-mono border transition-all bg-zinc-100 text-zinc-950 border-zinc-100 font-medium'
-          : 'px-2.5 py-1 rounded-md text-xs font-mono border transition-all bg-zinc-900/60 text-zinc-500 border-zinc-800/80 hover:border-zinc-700 hover:text-zinc-300';
-        btn.textContent = cat.label;
-        btn.addEventListener('click', () => {
-          const wasEmpty = state.activeCategories.size === 0;
-          if (state.activeCategories.has(cat.id)) {
-            state.activeCategories.delete(cat.id);
-          } else {
-            state.activeCategories.add(cat.id);
-          }
-          renderCategoryPills();
-
-          if (state.activeCategories.size === 0) {
-            nextQuestion();
-          } else if (wasEmpty || (state.currentQuestion && !state.activeCategories.has(state.currentQuestion.categoryId))) {
-            nextQuestion();
-          }
-        });
-        categoryGrid.appendChild(btn);
-      });
     }
 
-    function nextQuestion() {
-      state.isRevealed = false;
-      stageCard.classList.remove('border-amber-500/70', 'bg-amber-950/15');
-      stageCard.classList.add('border-zinc-900', 'bg-zinc-950');
-      mathContainer.classList.remove('text-amber-300', 'math-answer');
-      mathContainer.classList.add('text-zinc-50');
+    /**
+     * Generates a times-table multiplication or exact division question.
+     * @returns {Question}
+     */
+    function generate_mult() {
+      const factors = [3, 4, 5, 6, 7, 8, 9, 11, 12];
+      const a = pick_random(factors);
+      // At most one factor may be below 5, avoiding trivial low-by-low products.
+      const b = a < 5 ? pick_random(factors.filter((n) => n >= 5)) : pick_random(factors);
+      const product = a * b;
 
-      const enabled = CATEGORIES.filter(c => state.activeCategories.has(c.id));
+      if (Math.random() < 0.5) {
+        return {
+          category_id: 'MULT',
+          latex: `${product} \\div ${a}`,
+          prompt: '',
+          answer: b
+        };
+      }
+
+      return {
+        category_id: 'MULT',
+        latex: `${a} \\times ${b}`,
+        prompt: '',
+        answer: product
+      };
+    }
+
+    /**
+     * Generates a square, cube, power of two, square root, or cube root question.
+     * @returns {Question}
+     */
+    function generate_pow_root() {
+      const mode = pick_random(['sq', 'cube', 'pow2', 'sqrt', 'cbrt']);
+
+      if (mode === 'sq') {
+        const n = rand_int(2, 30);
+        return { category_id: 'POW_ROOT', latex: `${n}^2`, prompt: '', answer: n * n };
+      }
+      if (mode === 'cube') {
+        const n = rand_int(2, 10);
+        return { category_id: 'POW_ROOT', latex: `${n}^3`, prompt: '', answer: n * n * n };
+      }
+      if (mode === 'pow2') {
+        const n = rand_int(1, 12);
+        return { category_id: 'POW_ROOT', latex: `2^{${n}}`, prompt: '', answer: 1 << n };
+      }
+      if (mode === 'sqrt') {
+        const n = rand_int(4, 30);
+        return { category_id: 'POW_ROOT', latex: `\\sqrt{${n * n}}`, prompt: '', answer: n };
+      }
+
+      const n = rand_int(2, 10);
+      return { category_id: 'POW_ROOT', latex: `\\sqrt[3]{${n * n * n}}`, prompt: '', answer: n };
+    }
+
+    /**
+     * Generates an integer-valued logarithm question across small bases.
+     * @returns {Question}
+     */
+    function generate_log() {
+      const specs = [
+        { base: 2, k_min: -5, k_max: 8 },
+        { base: 3, k_min: -3, k_max: 4 },
+        { base: 4, k_min: -3, k_max: 4 },
+        { base: 5, k_min: -3, k_max: 3 },
+        { base: 10, k_min: -3, k_max: 5 }
+      ];
+      const spec = pick_random(specs);
+      const k = rand_int(spec.k_min, spec.k_max);
+      const arg_latex = k >= 0
+        ? `${Math.pow(spec.base, k)}`
+        : `\\frac{1}{${Math.pow(spec.base, Math.abs(k))}}`;
+
+      return {
+        category_id: 'ALG_LOG',
+        latex: `\\log_{${spec.base}}\\left(${arg_latex}\\right)`,
+        prompt: '',
+        answer: k
+      };
+    }
+
+    /**
+     * Generates a balanced primality test over odd integers from 11 through 143.
+     * @returns {Question}
+     */
+    function generate_prime() {
+      const should_be_prime = Math.random() < 0.5;
+      let n = rand_int(5, 71) * 2 + 1;
+      while (is_prime(n) !== should_be_prime) {
+        n = rand_int(5, 71) * 2 + 1;
+      }
+
+      return {
+        category_id: 'PRIME',
+        latex: `${n}`,
+        prompt: 'Prime?',
+        answer: should_be_prime
+      };
+    }
+
+    /** @type {CategorySpec[]} */
+    const CATEGORIES = [
+      { id: 'MULT', label: 'Times Tables', default_on: true, generate: generate_mult },
+      { id: 'POW_ROOT', label: 'Powers / Roots', default_on: true, generate: generate_pow_root },
+      { id: 'ALG_LOG', label: 'Logarithms', default_on: true, generate: generate_log },
+      { id: 'PRIME', label: 'Prime', default_on: true, generate: generate_prime }
+    ];
+
+    /** @type {AppState} */
+    const app_state = {
+      active_categories: new Set(CATEGORIES.filter((c) => c.default_on).map((c) => c.id)),
+      current_question: null,
+      is_revealed: false
+    };
+
+    const math_container = document.getElementById('math_container');
+    const prompt_text = document.getElementById('prompt_text');
+    const category_bar = document.getElementById('category_bar');
+
+    /**
+     * Rebuilds the bottom category toggle buttons from current state.
+     * @returns {void}
+     */
+    function render_categories() {
+      category_bar.innerHTML = '';
+
+      for (let i = 0; i < CATEGORIES.length; i += 1) {
+        const cat = CATEGORIES[i];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = app_state.active_categories.has(cat.id)
+          ? 'category_btn is_active'
+          : 'category_btn';
+        btn.textContent = cat.label;
+
+        btn.addEventListener('click', () => {
+          // Drop focus so subsequent Space presses always control the stage.
+          btn.blur();
+          toggle_category(cat.id);
+        });
+
+        category_bar.appendChild(btn);
+      }
+    }
+
+    /**
+     * Toggles a category and refreshes the active question when needed.
+     * @param {string} category_id
+     * @returns {void}
+     */
+    function toggle_category(category_id) {
+      const was_empty = app_state.active_categories.size === 0;
+      if (app_state.active_categories.has(category_id)) {
+        app_state.active_categories.delete(category_id);
+      } else {
+        app_state.active_categories.add(category_id);
+      }
+
+      render_categories();
+
+      const active_empty = app_state.active_categories.size === 0;
+      const current_disabled = app_state.current_question !== null &&
+        !app_state.active_categories.has(app_state.current_question.category_id);
+
+      if (active_empty || was_empty || current_disabled) {
+        next_question();
+      }
+    }
+
+    /**
+     * Picks and renders the next question from enabled categories.
+     * @returns {void}
+     */
+    function next_question() {
+      app_state.is_revealed = false;
+      math_container.classList.remove('is_answer', 'is_empty');
+
+      const enabled = CATEGORIES.filter((c) => app_state.active_categories.has(c.id));
       if (enabled.length === 0) {
-        state.currentQuestion = null;
-        categoryBadge.textContent = 'STANDBY';
-        answerTypeBadge.textContent = 'NONE';
-        mathContainer.innerHTML = '<span class="text-xl sm:text-2xl font-mono text-zinc-500">No categories selected</span>';
-        promptText.textContent = 'Select at least one category below to begin drilling.';
-        promptText.classList.remove('hidden', 'invisible');
+        app_state.current_question = null;
+        math_container.textContent = 'Select a category';
+        math_container.classList.add('is_empty');
+        prompt_text.textContent = '';
+        prompt_text.classList.add('is_hidden');
         return;
       }
 
-      const chosenCat = choice(enabled);
-      const q = chosenCat.generate();
-      q.categoryId = chosenCat.id;
-      q.categoryLabel = chosenCat.label;
-      state.currentQuestion = q;
+      const chosen = pick_random(enabled);
+      const question = chosen.generate();
+      app_state.current_question = question;
 
-      // Update Metadata Badges
-      categoryBadge.textContent = q.categoryLabel;
-      answerTypeBadge.textContent = q.answerType;
-
-      // Render KaTeX
       try {
-        katex.render(q.latex, mathContainer, {
+        katex.render(question.latex, math_container, {
           displayMode: true,
           throwOnError: false
         });
-      } catch (err) {
-        mathContainer.textContent = q.latex;
+      } catch (_err) {
+        math_container.textContent = question.latex;
       }
 
-      promptText.textContent = q.prompt || '';
-      promptText.classList.remove('invisible');
-      promptText.classList.toggle('hidden', !q.prompt);
+      prompt_text.textContent = question.prompt;
+      prompt_text.classList.toggle('is_hidden', question.prompt.length === 0);
     }
 
-    function revealAnswer() {
-      if (state.isRevealed || !state.currentQuestion) return;
-      state.isRevealed = true;
+    /**
+     * Replaces the rendered question with its answer.
+     * @returns {void}
+     */
+    function reveal_answer() {
+      if (app_state.is_revealed || app_state.current_question === null) return;
+      app_state.is_revealed = true;
 
-      const ansDisplay = typeof state.currentQuestion.answer === 'boolean'
-        ? (state.currentQuestion.answer ? 'True' : 'False')
-        : String(state.currentQuestion.answer);
+      const ans = app_state.current_question.answer;
+      const display = typeof ans === 'boolean' ? (ans ? 'True' : 'False') : String(ans);
 
-      stageCard.classList.remove('border-zinc-900', 'bg-zinc-950');
-      stageCard.classList.add('border-amber-500/70', 'bg-amber-950/15');
-
-      mathContainer.textContent = ansDisplay;
-      mathContainer.classList.remove('text-zinc-50');
-      mathContainer.classList.add('text-amber-300', 'math-answer');
-      // Hide auxiliary prompts without moving the question/answer position.
-      promptText.classList.add('invisible');
+      math_container.textContent = display;
+      math_container.classList.add('is_answer');
+      prompt_text.classList.add('is_hidden');
     }
 
-    /********************************************************************
-     * 4. KEYBOARD & BUTTON EVENT WIRING
-     ********************************************************************/
-    allOnBtn.addEventListener('click', () => {
-      const wasEmpty = state.activeCategories.size === 0;
-      CATEGORIES.forEach(c => state.activeCategories.add(c.id));
-      renderCategoryPills();
-      if (wasEmpty || !state.currentQuestion) {
-        nextQuestion();
-      }
-    });
+    /**
+     * Handles Spacebar reveal/advance navigation.
+     * @param {KeyboardEvent} event
+     * @returns {void}
+     */
+    function handle_keydown(event) {
+      if (event.key !== ' ' && event.code !== 'Space') return;
+      event.preventDefault();
+      if (event.repeat) return;
 
-    allOffBtn.addEventListener('click', () => {
-      state.activeCategories.clear();
-      renderCategoryPills();
-      nextQuestion();
-    });
-
-    resetCoreBtn.addEventListener('click', () => {
-      state.activeCategories.clear();
-      CATEGORIES.filter(c => c.defaultOn).forEach(c => state.activeCategories.add(c.id));
-      renderCategoryPills();
-      nextQuestion();
-    });
-
-    window.addEventListener('keydown', (e) => {
-      if (e.key !== ' ' && e.code !== 'Space') return;
-      e.preventDefault();
-      if (e.repeat) return;
-
-      if (state.isRevealed) {
-        nextQuestion();
+      if (app_state.is_revealed) {
+        next_question();
       } else {
-        revealAnswer();
+        reveal_answer();
       }
-    });
+    }
 
-    // Initialize App on Load
+    window.addEventListener('keydown', handle_keydown);
     window.addEventListener('DOMContentLoaded', () => {
-      renderCategoryPills();
-      nextQuestion();
+      render_categories();
+      next_question();
     });
   </script>
 </body>
