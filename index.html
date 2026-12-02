@@ -46,22 +46,67 @@
       left: 16px;
       top: 50%;
       transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: var(--fg-rail);
+      pointer-events: none;
+    }
+
+    .primes_grid {
       display: grid;
       grid-auto-flow: column;
       grid-template-rows: repeat(17, auto);
       column-gap: 12px;
       row-gap: 4px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 0.72rem;
       line-height: 1.25;
       font-variant-numeric: tabular-nums;
-      color: var(--fg-rail);
       text-align: right;
+    }
+
+    .primes_rail.is_hidden,
+    .formula_rail.is_hidden {
+      display: none;
+    }
+
+    .formula_rail {
+      position: fixed;
+      left: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: var(--fg-rail);
+      text-align: left;
       pointer-events: none;
     }
 
-    .primes_rail.is_hidden {
-      display: none;
+    .formula_rail_item {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .formula_rail_label {
+      font-size: 0.62rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      opacity: 0.72;
+    }
+
+    .formula_rail_math {
+      font-size: 0.74rem;
+      line-height: 1.25;
+    }
+
+    .formula_rail_math .katex {
+      font-size: 0.78rem;
+      color: var(--fg-rail);
     }
 
     main {
@@ -178,7 +223,31 @@
       border-top: 1px solid var(--border);
       padding: 14px 20px;
       display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .debug_bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
       justify-content: center;
+      gap: 6px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      width: 100%;
+    }
+
+    .debug_bar.is_hidden {
+      display: none;
+    }
+
+    .debug_label {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.72rem;
+      color: var(--fg-answer);
+      margin-right: 4px;
     }
 
     .category_bar {
@@ -219,6 +288,20 @@
       border-color: var(--active-bg);
     }
 
+    .category_btn.is_current {
+      border-color: var(--fg-answer);
+    }
+
+    .category_btn.is_active.is_current {
+      box-shadow: inset 0 -2px 0 var(--fg-answer);
+    }
+
+    @media (max-width: 960px) {
+      .formula_rail {
+        display: none;
+      }
+    }
+
     @media (max-width: 640px) {
       .primes_rail {
         display: none;
@@ -231,7 +314,8 @@
   </style>
 </head>
 <body>
-  <aside id="primes_rail" class="primes_rail" aria-label="Primes up to 143"></aside>
+  <aside id="primes_rail" class="primes_rail is_hidden" aria-label="Primes up to 143"></aside>
+  <aside id="formula_rail" class="formula_rail is_hidden" aria-label="Reference formulas"></aside>
 
   <main>
     <div id="math_container" class="math_stage"></div>
@@ -239,6 +323,7 @@
   </main>
 
   <footer>
+    <div id="debug_bar" class="debug_bar is_hidden"></div>
     <div id="category_bar" class="category_bar"></div>
   </footer>
 
@@ -246,6 +331,7 @@
     /**
      * @typedef {Object} Question
      * @property {string} category_id
+     * @property {string} [subproblem_id]
      * @property {string} latex
      * @property {string} [svg]
      * @property {string} prompt
@@ -254,11 +340,19 @@
      */
 
     /**
+     * @typedef {Object} SubproblemSpec
+     * @property {string} id
+     * @property {string} label
+     * @property {number} weight
+     * @property {function(): Question} generate
+     */
+
+    /**
      * @typedef {Object} CategorySpec
      * @property {string} id
      * @property {string} label
      * @property {boolean} default_on
-     * @property {function(): Question} generate
+     * @property {SubproblemSpec[]} subproblems
      */
 
     /**
@@ -299,8 +393,19 @@
      */
 
     /**
+     * @typedef {Object} FormulaRailItem
+     * @property {string} label
+     * @property {string} latex
+     */
+
+    /**
      * @typedef {Object} AppState
      * @property {Set<string>} active_categories
+     * @property {Map<string, Set<string>>} active_subproblems
+     * @property {boolean} debug_mode
+     * @property {string|null} debug_category_id
+     * @property {boolean} show_rail
+     * @property {string|null} rendered_rail_category_id
      * @property {Question|null} current_question
      * @property {boolean} is_revealed
      */
@@ -325,6 +430,25 @@
      */
     function pick_random(items) {
       return items[Math.floor(Math.random() * items.length)];
+    }
+
+    /**
+     * Returns a random element from a non-empty weighted array.
+     * @template {{ weight: number }} T
+     * @param {T[]} items
+     * @returns {T}
+     */
+    function pick_weighted(items) {
+      let total = 0;
+      for (let i = 0; i < items.length; i += 1) {
+        total += items[i].weight;
+      }
+      let r = Math.random() * total;
+      for (let i = 0; i < items.length; i += 1) {
+        r -= items[i].weight;
+        if (r < 0) return items[i];
+      }
+      return items[items.length - 1];
     }
 
     /**
@@ -627,16 +751,18 @@
 
     /**
      * Generates a times-table multiplication or exact division question.
+     * @param {'mult'|'div'} [mode]
      * @returns {Question}
      */
-    function generate_mult() {
+    function generate_mult(mode) {
       const factors = [3, 4, 5, 6, 7, 8, 9, 11, 12];
       const a = pick_random(factors);
       // At most one factor may be below 5, avoiding trivial low-by-low products.
       const b = a < 5 ? pick_random(factors.filter((n) => n >= 5)) : pick_random(factors);
       const product = a * b;
+      const is_div = mode ? mode === 'div' : Math.random() < 0.5;
 
-      if (Math.random() < 0.5) {
+      if (is_div) {
         return {
           category_id: 'MULT',
           latex: `${product} \\div ${a}`,
@@ -657,10 +783,11 @@
 
     /**
      * Generates a non-trivial square, cube, higher power/root, rational exponent, or negative exponent question.
+     * @param {'sq_root'|'cube_root'|'high_pow_root'|'rational_exp'|'neg_exp'} [forced_mode]
      * @returns {Question}
      */
-    function generate_pow_root() {
-      const mode = pick_random(['sq_root', 'cube_root', 'high_pow_root', 'rational_exp', 'neg_exp']);
+    function generate_pow_root(forced_mode) {
+      const mode = forced_mode || pick_random(['sq_root', 'cube_root', 'high_pow_root', 'rational_exp', 'neg_exp']);
 
       if (mode === 'sq_root') {
         const n = pick_random(SQUARE_BASES);
@@ -952,11 +1079,11 @@
     }
 
     /**
-     * Generates natural-log or exp-log inverse cancellation questions.
+     * Generates natural-log, exp-log inverse cancellation, or exp sum/difference split questions.
      * @returns {Question}
      */
     function generate_ln_exp_cancel() {
-      if (Math.random() < 0.4) {
+      if (Math.random() < 0.35) {
         const ln_cases = [
           { latex: '\\ln(1)', answer_latex: '0' },
           { latex: '\\ln(e)', answer_latex: '1' },
@@ -982,7 +1109,59 @@
         };
       }
 
-      const flavor = pick_random(['e_int', 'e_frac', 'base_match', 'base_power']);
+      const flavor = pick_random(['e_int', 'e_frac', 'e_split', 'base_match', 'base_power']);
+
+      if (flavor === 'e_split') {
+        const sub = pick_random(['sum', 'diff', 'const']);
+
+        if (sub === 'sum') {
+          const a = rand_int(2, 7);
+          let b = a;
+          while (b === a) b = rand_int(2, 7);
+          return {
+            category_id: 'ALG_LOG',
+            latex: `e^{\\ln ${a} + \\ln ${b}}`,
+            prompt: '',
+            answer_latex: `${a * b}`,
+            answer_text: ''
+          };
+        }
+
+        if (sub === 'diff') {
+          const b = rand_int(2, 6);
+          const k = rand_int(2, 7);
+          const reverse = Math.random() < 0.4;
+          const left = reverse ? b : k * b;
+          const right = reverse ? k * b : b;
+          return {
+            category_id: 'ALG_LOG',
+            latex: `e^{\\ln ${left} - \\ln ${right}}`,
+            prompt: '',
+            answer_latex: reverse ? `\\frac{1}{${k}}` : `${k}`,
+            answer_text: ''
+          };
+        }
+
+        const v = rand_int(2, 7);
+        const k = pick_random([1, 2, 3]);
+        const e_pow = k === 1 ? 'e' : `e^{${k}}`;
+        if (Math.random() < 0.5) {
+          return {
+            category_id: 'ALG_LOG',
+            latex: `e^{${k} + \\ln ${v}}`,
+            prompt: '',
+            answer_latex: `${v}${e_pow}`,
+            answer_text: ''
+          };
+        }
+        return {
+          category_id: 'ALG_LOG',
+          latex: `e^{\\ln ${v} - ${k}}`,
+          prompt: '',
+          answer_latex: `\\frac{${v}}{${e_pow}}`,
+          answer_text: ''
+        };
+      }
 
       if (flavor === 'e_int') {
         const coeff = pick_random([1, -1, 2, -2, 3]);
@@ -1046,14 +1225,31 @@
       };
     }
 
+    /** @type {[number, number, number][]} */
+    const LOG_POWER_BASES = [
+      [2, 4, 2], [2, 8, 3], [2, 16, 4], [2, 32, 5],
+      [3, 9, 2], [3, 27, 3], [3, 81, 4],
+      [4, 16, 2], [4, 64, 3],
+      [5, 25, 2], [5, 125, 3],
+      [6, 36, 2], [7, 49, 2], [9, 81, 2]
+    ];
+
+    /** @type {[number, number, number][]} */
+    const NESTED_LOG_ONE_SPECS = [
+      [2, 3, 9], [2, 5, 25], [2, 6, 36], [2, 7, 49],
+      [3, 2, 8], [3, 4, 64], [3, 5, 125],
+      [4, 2, 16], [4, 3, 81],
+      [5, 2, 32]
+    ];
+
     /**
-     * Generates a one-step log-law collapse (product, quotient, or change-of-base).
+     * Generates a one-step log-law collapse (product, quotient, power, change-of-base, or disguised 0/1).
      * @returns {Question}
      */
     function generate_log_law() {
-      const mode = pick_random(['product', 'quotient', 'change_of_base']);
+      const roll = Math.random();
 
-      if (mode === 'product') {
+      if (roll < 0.25) {
         const item = pick_random(LOG_PRODUCT_POOL);
         const swap = Math.random() < 0.5;
         const first = swap ? item.v : item.u;
@@ -1067,7 +1263,7 @@
         };
       }
 
-      if (mode === 'quotient') {
+      if (roll < 0.5) {
         const item = pick_random(LOG_QUOTIENT_POOL);
         const reverse = Math.random() < 0.35;
         const left = reverse ? item.den_arg : item.num_arg;
@@ -1082,7 +1278,19 @@
         };
       }
 
-      if (Math.random() < 0.65) {
+      if (roll < 0.72) {
+        const [base, arg, m] = pick_random(LOG_POWER_BASES);
+        const k = pick_random([-5, -4, -3, -2, 2, 3, 4, 5, 6]);
+        return {
+          category_id: 'ALG_LOG',
+          latex: format_log_latex(base, `${arg}^{${k}}`),
+          prompt: '',
+          answer_latex: `${m * k}`,
+          answer_text: ''
+        };
+      }
+
+      if (roll < 0.88) {
         const use_rational = Math.random() < 0.45;
         const log_fn = pick_random(['\\ln', '\\log', '\\log_{7}']);
         if (use_rational) {
@@ -1105,13 +1313,81 @@
         };
       }
 
-      const [a, k] = pick_random([[2, 3], [2, 4], [2, 5], [3, 2], [3, 3], [3, 4], [5, 2], [5, 3]]);
-      const link = pick_random([3, 5, 7, 11].filter((c) => c !== a));
+      // Disguised log_b(1) = 0 and log_b(b) = 1 collapses.
+      if (Math.random() < 0.5) {
+        const zero_kind = pick_random(['nested', 'pow_diff', 'recip_sum']);
+
+        if (zero_kind === 'nested') {
+          const inner_base = pick_random([2, 3, 4, 5, 6, 7, 8, 9]);
+          const outer_choices = [2, 3, 4, 5, 6, 7, 8, 9].filter((n) => n !== inner_base);
+          const outer_base = pick_random(outer_choices);
+          const variant = Math.random();
+          let latex = `\\log_{${outer_base}}(\\log_{${inner_base}} ${inner_base})`;
+          if (variant < 0.33) {
+            latex = `\\ln(\\log_{${inner_base}} ${inner_base})`;
+          } else if (variant < 0.66) {
+            latex = `\\log_{${outer_base}}(\\ln e)`;
+          }
+          return {
+            category_id: 'ALG_LOG',
+            latex,
+            prompt: '',
+            answer_latex: '0',
+            answer_text: ''
+          };
+        }
+
+        if (zero_kind === 'pow_diff') {
+          const [u, k] = pick_random([
+            [2, 3], [2, 4], [2, 5], [3, 2], [3, 3], [4, 2], [5, 2], [6, 2], [7, 2]
+          ]);
+          const use_ln = Math.random() < 0.5;
+          const b = pick_random([2, 3, 5, 7].filter((n) => !is_power_of(u, n)));
+          const lhs = use_ln ? `${k}\\ln(${u})` : `${k}${format_log_latex(b, `${u}`)}`;
+          const rhs = use_ln ? `\\ln(${Math.pow(u, k)})` : format_log_latex(b, `${Math.pow(u, k)}`);
+          return {
+            category_id: 'ALG_LOG',
+            latex: `${lhs} - ${rhs}`,
+            prompt: '',
+            answer_latex: '0',
+            answer_text: ''
+          };
+        }
+
+        const use_ln = Math.random() < 0.45;
+        const u = pick_random([3, 5, 6, 7, 11]);
+        const b = pick_random([2, 3, 4, 5].filter((n) => !is_power_of(u, n)));
+        const left = use_ln ? `\\ln(${u})` : format_log_latex(b, `${u}`);
+        const right = use_ln
+          ? `\\ln\\left(\\frac{1}{${u}}\\right)`
+          : format_log_latex(b, `\\frac{1}{${u}}`);
+        return {
+          category_id: 'ALG_LOG',
+          latex: `${left} + ${right}`,
+          prompt: '',
+          answer_latex: '0',
+          answer_text: ''
+        };
+      }
+
+      if (Math.random() < 0.5) {
+        const [outer_b, inner_b, arg] = pick_random(NESTED_LOG_ONE_SPECS);
+        return {
+          category_id: 'ALG_LOG',
+          latex: `\\log_{${outer_b}}(\\log_{${inner_b}} ${arg})`,
+          prompt: '',
+          answer_latex: '1',
+          answer_text: ''
+        };
+      }
+
+      const base = pick_random([3, 4, 5, 6, 7, 8]);
+      const mult = pick_random([2, 3, 5, 6, 7].filter((m) => !is_power_of(m, base) && m !== base));
       return {
         category_id: 'ALG_LOG',
-        latex: `\\log_{${a}}(${link}) \\cdot \\log_{${link}}(${Math.pow(a, k)})`,
+        latex: `${format_log_latex(base, `${base * mult}`)} - ${format_log_latex(base, `${mult}`)}`,
         prompt: '',
-        answer_latex: `${k}`,
+        answer_latex: '1',
         answer_text: ''
       };
     }
@@ -1124,7 +1400,33 @@
       const mode = pick_random(['solve_exp', 'solve_base', 'solve_arg']);
 
       if (mode === 'solve_exp') {
-        const flavor = pick_random(['int', 'rational', 'frac_base']);
+        const flavor = pick_random(['int', 'rational', 'frac_base', 'e_ln']);
+
+        if (flavor === 'e_ln') {
+          const primes = [2, 3, 5, 7, 11];
+          const use_coeff = Math.random() < 0.4;
+          const a = use_coeff ? pick_random([2, 3, 4, 5]) : 1;
+          const c = use_coeff ? pick_random([2, 3, 5, 7]) : pick_random(primes);
+          const k = use_coeff
+            ? pick_random([-3, -2, -1, 1, 2, 3])
+            : pick_random([-4, -3, -2, -1, 2, 3, 4, 5]);
+          const lead = a === 1 ? '' : `${a}`;
+          const exp_str = k === 1 ? 'x' : k === -1 ? '-x' : `${k}x`;
+          const ans = k === 1
+            ? `\\ln ${c}`
+            : k === -1
+              ? `-\\ln ${c}`
+              : k > 0
+                ? `\\frac{\\ln ${c}}{${k}}`
+                : `-\\frac{\\ln ${c}}{${Math.abs(k)}}`;
+          return {
+            category_id: 'ALG_LOG',
+            latex: `${lead}e^{${exp_str}} = ${a * c}`,
+            prompt: '',
+            answer_latex: `x = ${ans}`,
+            answer_text: ''
+          };
+        }
 
         if (flavor === 'int') {
           const spec = pick_random(INT_LOG_SPECS.slice(0, 5));
@@ -1251,20 +1553,6 @@
     }
 
     /**
-     * Generates a question across all four Logs & Exp sub-modes.
-     * @returns {Question}
-     */
-    function generate_log() {
-      const generators = [
-        generate_log_eval,
-        generate_ln_exp_cancel,
-        generate_log_law,
-        generate_exp_log_eq
-      ];
-      return pick_random(generators)();
-    }
-
-    /**
      * Generates a single-number factor-or-prime question.
      * @returns {Question}
      */
@@ -1361,20 +1649,6 @@
     }
 
     /**
-     * Generates a question across all four Primes & Factoring sub-modes.
-     * @returns {Question}
-     */
-    function generate_primes_factoring() {
-      const generators = [
-        generate_factor_or_prime,
-        generate_reduce_fraction,
-        generate_simplify_radical,
-        generate_lcm
-      ];
-      return pick_random(generators)();
-    }
-
-    /**
      * Formats a linear factor (ax + k) cleanly for LaTeX.
      * @param {number} a
      * @param {number} k
@@ -1394,7 +1668,7 @@
      * @returns {string}
      */
     function format_quadratic(a, b, c) {
-      let out = a === 1 ? 'x^2' : `${a}x^2`;
+      let out = a === 1 ? 'x^2' : (a === -1 ? '-x^2' : `${a}x^2`);
 
       if (b !== 0) {
         const sign = b > 0 ? '+' : '-';
@@ -1465,10 +1739,11 @@
 
     /**
      * Generates difference of squares, perfect square trinomials, or sum/difference of cubes.
+     * @param {'diff_sq'|'perf_sq'|'cubes'} [forced_mode]
      * @returns {Question}
      */
-    function generate_special_form() {
-      const mode = pick_random(['diff_sq', 'perf_sq', 'cubes']);
+    function generate_special_form(forced_mode) {
+      const mode = forced_mode || pick_random(['diff_sq', 'perf_sq', 'cubes']);
 
       if (mode === 'diff_sq') {
         const roll = Math.random();
@@ -1556,10 +1831,41 @@
     }
 
     /**
-     * Generates a non-factorable monic quadratic with even linear coefficient to complete the square.
+     * Generates a monic or negative-leading quadratic with even linear coefficient to complete the square.
      * @returns {Question}
      */
     function generate_complete_square() {
+      if (Math.random() < 0.35) {
+        const h_choices = [-7, -6, -5, -4, -3, -2, 2, 3, 4, 5, 6, 7];
+        const k_choices = [-9, -8, -7, -6, -5, -3, -2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 25];
+
+        let h = 0;
+        let k = 0;
+        let c = 0;
+        do {
+          h = pick_random(h_choices);
+          k = pick_random(k_choices);
+          // k - (x + h)^2 = -x^2 - 2hx + (k - h^2)
+          c = k - h * h;
+        } while (c === 0);
+
+        const b = -2 * h;
+        const latex = c > 0 && Math.random() < 0.5
+          ? `${c} ${b > 0 ? '+' : '-'} ${Math.abs(b)}x - x^2`
+          : format_quadratic(-1, b, c);
+        const answer_latex = k > 0
+          ? `${k} - ${format_linear_factor(1, h)}^2`
+          : `-${format_linear_factor(1, h)}^2 - ${Math.abs(k)}`;
+
+        return {
+          category_id: 'QUAD_FACTOR',
+          latex,
+          prompt: 'Complete square',
+          answer_latex,
+          answer_text: ''
+        };
+      }
+
       const h_choices = [-9, -8, -7, -6, -5, -4, -3, -2, 2, 3, 4, 5, 6, 7, 8, 9];
       // Exclude negative perfect squares so the quadratic does not factor over the integers.
       const k_choices = [-11, -10, -8, -7, -6, -5, -3, -2, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -1626,18 +1932,164 @@
       };
     }
 
+    const QUAD_SQFREE_RADICANDS = [2, 3, 5, 6, 7, 10, 11, 13, 14, 15, 17, 19];
+
+    /** @type {[number, number, number][]} */
+    const ZERO_DISCRIMINANT_TRIPLES = [
+      [1, 4, 4], [1, 6, 9], [1, 8, 16], [1, 10, 25], [1, 12, 36],
+      [4, 4, 1], [4, 12, 9], [9, 6, 1], [9, 12, 4],
+      [2, 8, 8], [2, 12, 18], [3, 6, 3], [3, 12, 12], [5, 10, 5], [8, 8, 2]
+    ];
+
     /**
-     * Generates a question across all four Quadratics sub-modes.
+     * Generates a non-factorable even-b monic quadratic solved via x = -h +- sqrt(h^2 - c).
      * @returns {Question}
      */
-    function generate_quad_factor() {
-      const generators = [
-        generate_monic_quad,
-        generate_special_form,
-        generate_complete_square,
-        generate_non_monic_quad
-      ];
-      return pick_random(generators)();
+    function generate_quad_formula() {
+      const h_choices = [-8, -7, -6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 7, 8];
+      const h = pick_random(h_choices);
+
+      if (Math.random() < 0.5) {
+        const d = pick_random(QUAD_SQFREE_RADICANDS);
+        const c = h * h - d;
+        return {
+          category_id: 'QUAD_FACTOR',
+          latex: `${format_quadratic(1, 2 * h, c)} = 0`,
+          prompt: '',
+          answer_latex: `x = ${-h} \\pm \\sqrt{${d}}`,
+          answer_text: ''
+        };
+      }
+
+      if (Math.random() < 0.6) {
+        const w = pick_random([1, 2, 3, 4, 5, 6]);
+        const c = h * h + w * w;
+        const im_part = w === 1 ? 'i' : `${w}i`;
+        return {
+          category_id: 'QUAD_FACTOR',
+          latex: `${format_quadratic(1, 2 * h, c)} = 0`,
+          prompt: '',
+          answer_latex: `x = ${-h} \\pm ${im_part}`,
+          answer_text: ''
+        };
+      }
+
+      const m = pick_random(QUAD_SQFREE_RADICANDS.slice(0, 10));
+      const c = h * h + m;
+      return {
+        category_id: 'QUAD_FACTOR',
+        latex: `${format_quadratic(1, 2 * h, c)} = 0`,
+        prompt: '',
+        answer_latex: `x = ${-h} \\pm i\\sqrt{${m}}`,
+        answer_text: ''
+      };
+    }
+
+    /**
+     * Generates a quadratic discriminant and real-root count question (Delta = b^2 - 4ac).
+     * @returns {Question}
+     */
+    function generate_discriminant() {
+      const roll = Math.random();
+
+      if (roll < 0.2) {
+        const [a, abs_b, c] = pick_random(ZERO_DISCRIMINANT_TRIPLES);
+        const b = Math.random() < 0.5 ? abs_b : -abs_b;
+        return {
+          category_id: 'QUAD_FACTOR',
+          latex: `${format_quadratic(a, b, c)} = 0`,
+          prompt: 'Discriminant',
+          answer_latex: '\\Delta = 0\\;\\;(1\\text{ real})',
+          answer_text: ''
+        };
+      }
+
+      const want_pos = roll < 0.6;
+      const a_choices = [1, 2, 2, 3, 3, 4, 5];
+      let a = 0;
+      let b = 0;
+      let c = 0;
+      let delta = 0;
+
+      while (true) {
+        a = pick_random(a_choices);
+        const abs_b = rand_int(1, 11);
+        const abs_c = rand_int(1, 9);
+        if (Math.abs(4 * a * abs_c) > 120) continue;
+        if (gcd(gcd(a, abs_b), abs_c) !== 1) continue;
+
+        b = Math.random() < 0.5 ? abs_b : -abs_b;
+        c = Math.random() < 0.5 ? abs_c : -abs_c;
+        delta = b * b - 4 * a * c;
+
+        if (want_pos && delta > 0 && delta <= 120) break;
+        if (!want_pos && delta < 0 && delta >= -120) break;
+      }
+
+      const nature = delta > 0 ? '2\\text{ real}' : '0\\text{ real}';
+      return {
+        category_id: 'QUAD_FACTOR',
+        latex: `${format_quadratic(a, b, c)} = 0`,
+        prompt: 'Discriminant',
+        answer_latex: `\\Delta = ${delta}\\;\\;(${nature})`,
+        answer_text: ''
+      };
+    }
+
+    /**
+     * Generates a forward non-monic Vieta question or inverse conjugate-root reconstruction.
+     * @returns {Question}
+     */
+    function generate_vieta() {
+      if (Math.random() < 0.5) {
+        const a = pick_random([2, 3, 4, 5, 6]);
+        let b = 0;
+        let c = 0;
+
+        while (true) {
+          const abs_b = rand_int(1, 11);
+          const abs_c = rand_int(1, 11);
+          if (gcd(gcd(a, abs_b), abs_c) !== 1) continue;
+          b = Math.random() < 0.5 ? abs_b : -abs_b;
+          c = Math.random() < 0.5 ? abs_c : -abs_c;
+          break;
+        }
+
+        return {
+          category_id: 'QUAD_FACTOR',
+          latex: `${format_quadratic(a, b, c)} = 0`,
+          prompt: 'Sum & product',
+          answer_latex: `r_1 + r_2 = ${format_fraction_latex(-b, a)},\\quad r_1 r_2 = ${format_fraction_latex(c, a)}`,
+          answer_text: ''
+        };
+      }
+
+      const p_choices = [-7, -6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6, 7];
+      const p = pick_random(p_choices);
+      const b = -2 * p;
+
+      if (Math.random() < 0.5) {
+        const d = pick_random(QUAD_SQFREE_RADICANDS.slice(0, 10));
+        const c = p * p - d;
+        return {
+          category_id: 'QUAD_FACTOR',
+          latex: `x = ${p} \\pm \\sqrt{${d}}`,
+          prompt: 'Monic quadratic',
+          answer_latex: `${format_quadratic(1, b, c)} = 0`,
+          answer_text: ''
+        };
+      }
+
+      const q = pick_random([1, 2, 3, 4, 5, 6]);
+      const c = p * p + q * q;
+      const im_part = q === 1 ? 'i' : `${q}i`;
+      return {
+        category_id: 'QUAD_FACTOR',
+        latex: `x = ${p} \\pm ${im_part}`,
+        prompt: 'Monic quadratic',
+        answer_latex: `${format_quadratic(1, b, c)} = 0`,
+        answer_text: ''
+      };
     }
 
     /**
@@ -1812,11 +2264,66 @@
       };
     }
 
+    /** @type {{ fn: 'sin'|'cos'|'tan', n: number, ans_n: number }[]} */
+    const INVERSE_FOLD_CASES = [
+      // arcsin(sin(theta)) -> principal range [-pi/2, pi/2]
+      { fn: 'sin', n: 8,   ans_n: 4  },
+      { fn: 'sin', n: 9,   ans_n: 3  },
+      { fn: 'sin', n: 10,  ans_n: 2  },
+      { fn: 'sin', n: 14,  ans_n: -2 },
+      { fn: 'sin', n: 15,  ans_n: -3 },
+      { fn: 'sin', n: 16,  ans_n: -4 },
+      { fn: 'sin', n: 20,  ans_n: -4 },
+      { fn: 'sin', n: 21,  ans_n: -3 },
+      { fn: 'sin', n: 22,  ans_n: -2 },
+      { fn: 'sin', n: -8,  ans_n: -4 },
+      { fn: 'sin', n: -9,  ans_n: -3 },
+      { fn: 'sin', n: -10, ans_n: -2 },
+      // arccos(cos(theta)) -> principal range [0, pi]
+      { fn: 'cos', n: -2,  ans_n: 2  },
+      { fn: 'cos', n: -3,  ans_n: 3  },
+      { fn: 'cos', n: -4,  ans_n: 4  },
+      { fn: 'cos', n: -8,  ans_n: 8  },
+      { fn: 'cos', n: -9,  ans_n: 9  },
+      { fn: 'cos', n: -10, ans_n: 10 },
+      { fn: 'cos', n: 14,  ans_n: 10 },
+      { fn: 'cos', n: 15,  ans_n: 9  },
+      { fn: 'cos', n: 16,  ans_n: 8  },
+      { fn: 'cos', n: 20,  ans_n: 4  },
+      { fn: 'cos', n: 21,  ans_n: 3  },
+      { fn: 'cos', n: 22,  ans_n: 2  },
+      // arctan(tan(theta)) -> principal range (-pi/2, pi/2)
+      { fn: 'tan', n: 8,   ans_n: -4 },
+      { fn: 'tan', n: 9,   ans_n: -3 },
+      { fn: 'tan', n: 10,  ans_n: -2 },
+      { fn: 'tan', n: 14,  ans_n: 2  },
+      { fn: 'tan', n: 15,  ans_n: 3  },
+      { fn: 'tan', n: 16,  ans_n: 4  },
+      { fn: 'tan', n: 20,  ans_n: -4 },
+      { fn: 'tan', n: 21,  ans_n: -3 },
+      { fn: 'tan', n: 22,  ans_n: -2 },
+      { fn: 'tan', n: -8,  ans_n: 4  },
+      { fn: 'tan', n: -9,  ans_n: 3  },
+      { fn: 'tan', n: -10, ans_n: 2  }
+    ];
+
     /**
-     * Generates trig-of-inverse right-triangle compositions built on primitive Pythagorean triples.
+     * Generates right-triangle trig-of-inverse compositions or principal-range inverse-of-trig folds.
      * @returns {Question}
      */
     function generate_trig_composition() {
+      if (Math.random() < 0.3) {
+        const item = pick_random(INVERSE_FOLD_CASES);
+        const outer_latex = Math.random() < 0.5 ? `\\arc${item.fn}` : `\\${item.fn}^{-1}`;
+        return {
+          category_id: 'TRIG_UNIT',
+          latex: `${outer_latex}\\!\\left(\\${item.fn}\\left(${format_pi_angle(item.n)}\\right)\\right)`,
+          prompt: '',
+          answer_latex: format_pi_angle(item.ans_n),
+          answer_text: ''
+        };
+      }
+
       const triples = [
         [3, 4, 5],
         [5, 12, 13],
@@ -1875,18 +2382,6 @@
         answer_latex: format_fraction_latex(ans_num, ans_den),
         answer_text: ''
       };
-    }
-
-    /**
-     * Generates a question across all four Unit Circle & Trig sub-modes.
-     * @returns {Question}
-     */
-    function generate_trig() {
-      const roll = Math.random();
-      if (roll < 0.4) return generate_trig_forward();
-      if (roll < 0.65) return generate_trig_inverse();
-      if (roll < 0.85) return generate_trig_composition();
-      return generate_deg_rad();
     }
 
     /**
@@ -1964,10 +2459,13 @@
 
     /**
      * Generates a symbolic trig identity question weighted equally across identity families.
+     * @param {number} [group_index]
      * @returns {Question}
      */
-    function generate_trig_identity() {
-      const group = pick_random(TRIG_IDENTITY_GROUPS);
+    function generate_trig_identity(group_index) {
+      const group = typeof group_index === 'number'
+        ? TRIG_IDENTITY_GROUPS[group_index]
+        : pick_random(TRIG_IDENTITY_GROUPS);
       const card = pick_random(group);
       return {
         category_id: 'TRIG_ID',
@@ -2275,18 +2773,6 @@
     }
 
     /**
-     * Generates a question across all four Calculus sub-modes.
-     * @returns {Question}
-     */
-    function generate_calculus() {
-      const roll = Math.random();
-      if (roll < 0.3) return generate_calc_derivative();
-      if (roll < 0.6) return generate_calc_antiderivative();
-      if (roll < 0.8) return generate_calc_scaled();
-      return generate_calc_limit();
-    }
-
-    /**
      * Returns all integer factor pairs [b, c] with b * c === target and |b|, |c| <= max_abs.
      * @param {number} target
      * @param {number} max_abs
@@ -2589,21 +3075,6 @@
     }
 
     /**
-     * Generates a question across all five Linear Algebra sub-modes.
-     * @returns {Question}
-     */
-    function generate_lin_alg() {
-      const generators = [
-        generate_vec_dot_norm,
-        generate_det_2x2,
-        generate_mat_vec,
-        generate_inv_2x2,
-        generate_eig_2x2
-      ];
-      return pick_random(generators)();
-    }
-
-    /**
      * Formats an integer complex number re + im*i cleanly for LaTeX.
      * @param {number} re
      * @param {number} im
@@ -2633,9 +3104,11 @@
       { rect: '1 + \\sqrt{3}i',   polar: '2e^{i\\frac{\\pi}{3}}',         re: 1,                  im: Math.sqrt(3) },
       { rect: '1 - \\sqrt{3}i',   polar: '2e^{-i\\frac{\\pi}{3}}',        re: 1,                  im: -Math.sqrt(3) },
       { rect: '-1 + \\sqrt{3}i',  polar: '2e^{i\\frac{2\\pi}{3}}',        re: -1,                 im: Math.sqrt(3) },
+      { rect: '-1 - \\sqrt{3}i',  polar: '2e^{-i\\frac{2\\pi}{3}}',       re: -1,                 im: -Math.sqrt(3) },
       { rect: '\\sqrt{3} + i',    polar: '2e^{i\\frac{\\pi}{6}}',         re: Math.sqrt(3),       im: 1 },
       { rect: '\\sqrt{3} - i',    polar: '2e^{-i\\frac{\\pi}{6}}',        re: Math.sqrt(3),       im: -1 },
-      { rect: '-\\sqrt{3} + i',   polar: '2e^{i\\frac{5\\pi}{6}}',        re: -Math.sqrt(3),      im: 1 }
+      { rect: '-\\sqrt{3} + i',   polar: '2e^{i\\frac{5\\pi}{6}}',        re: -Math.sqrt(3),      im: 1 },
+      { rect: '-\\sqrt{3} - i',   polar: '2e^{-i\\frac{5\\pi}{6}}',       re: -Math.sqrt(3),      im: -1 }
     ];
 
     const DEMOIVRE_CASES = [
@@ -2846,20 +3319,6 @@
     }
 
     /**
-     * Generates a question across all four Complex sub-modes.
-     * @returns {Question}
-     */
-    function generate_complex() {
-      const generators = [
-        generate_complex_pow_i,
-        generate_complex_mod_conj,
-        generate_complex_arith,
-        generate_complex_polar
-      ];
-      return pick_random(generators)();
-    }
-
-    /**
      * Computes binomial coefficient C(n, k) exactly for small non-negative integers.
      * @param {number} n
      * @param {number} k
@@ -2978,19 +3437,6 @@
         answer_latex: `${binomial_coeff(n, k)}`,
         answer_text: ''
       };
-    }
-
-    /**
-     * Generates a question across all three Series & Binomial sub-modes.
-     * @returns {Question}
-     */
-    function generate_series_binom() {
-      const generators = [
-        generate_geom_series,
-        generate_maclaurin,
-        generate_binomial
-      ];
-      return pick_random(generators)();
     }
 
     /**
@@ -3562,44 +4008,228 @@
       };
     }
 
-    /**
-     * Generates a visual geometry question across 2D and 3D SVG diagrams.
-     * @returns {Question}
-     */
-    function generate_geometry() {
-      const generators = [
-        generate_geo_trapezoid,
-        generate_geo_parallelogram,
-        generate_geo_triangle,
-        generate_geo_equilateral,
-        generate_geo_special_right,
-        generate_geo_sector,
-        generate_geo_circle_angle,
-        generate_geo_sphere,
-        generate_geo_cylinder,
-        generate_geo_cone,
-        generate_geo_pyramid
-      ];
-      return pick_random(generators)();
-    }
-
     /** @type {CategorySpec[]} */
     const CATEGORIES = [
-      { id: 'MULT', label: 'Times Tables', default_on: true, generate: generate_mult },
-      { id: 'POW_ROOT', label: 'Powers / Roots', default_on: true, generate: generate_pow_root },
-      { id: 'ALG_LOG', label: 'Logs & Exp', default_on: true, generate: generate_log },
-      { id: 'PRIMES_FACTORING', label: 'Primes & Factoring', default_on: true, generate: generate_primes_factoring },
-      { id: 'QUAD_FACTOR', label: 'Quadratics', default_on: true, generate: generate_quad_factor },
-      { id: 'TRIG_UNIT', label: 'Trig', default_on: true, generate: generate_trig },
-      { id: 'TRIG_ID', label: 'Trig Identities', default_on: true, generate: generate_trig_identity },
-      { id: 'CALC_CORE', label: 'Calculus', default_on: true, generate: generate_calculus },
-      { id: 'LIN_ALG', label: 'Linear Algebra', default_on: true, generate: generate_lin_alg },
-      { id: 'COMPLEX', label: 'Complex', default_on: true, generate: generate_complex },
-      { id: 'SERIES_BINOM', label: 'Series & Binomial', default_on: true, generate: generate_series_binom },
-      { id: 'GEOMETRY', label: 'Geometry', default_on: true, generate: generate_geometry }
+      {
+        id: 'MULT',
+        label: 'Times Tables',
+        default_on: true,
+        subproblems: [
+          { id: 'mult', label: 'Multiply', weight: 1, generate: () => generate_mult('mult') },
+          { id: 'div', label: 'Divide', weight: 1, generate: () => generate_mult('div') }
+        ]
+      },
+      {
+        id: 'POW_ROOT',
+        label: 'Powers / Roots',
+        default_on: true,
+        subproblems: [
+          { id: 'sq_root', label: 'Squares & √', weight: 1, generate: () => generate_pow_root('sq_root') },
+          { id: 'cube_root', label: 'Cubes & ∛', weight: 1, generate: () => generate_pow_root('cube_root') },
+          { id: 'high_pow_root', label: 'Higher Powers', weight: 1, generate: () => generate_pow_root('high_pow_root') },
+          { id: 'rational_exp', label: 'Rational Exp', weight: 1, generate: () => generate_pow_root('rational_exp') },
+          { id: 'neg_exp', label: 'Negative Exp', weight: 1, generate: () => generate_pow_root('neg_exp') }
+        ]
+      },
+      {
+        id: 'ALG_LOG',
+        label: 'Logs & Exp',
+        default_on: true,
+        subproblems: [
+          { id: 'log_eval', label: 'Log Eval', weight: 1, generate: generate_log_eval },
+          { id: 'ln_exp_cancel', label: 'ln / e Cancel', weight: 1, generate: generate_ln_exp_cancel },
+          { id: 'log_law', label: 'Log Laws', weight: 1, generate: generate_log_law },
+          { id: 'exp_log_eq', label: 'Exp / Log Eq', weight: 1, generate: generate_exp_log_eq }
+        ]
+      },
+      {
+        id: 'PRIMES_FACTORING',
+        label: 'Primes & Factoring',
+        default_on: true,
+        subproblems: [
+          { id: 'factor_prime', label: 'Factor / Prime', weight: 2, generate: generate_factor_or_prime },
+          { id: 'reduce_frac', label: 'Reduce Frac', weight: 2, generate: generate_reduce_fraction },
+          { id: 'simplify_rad', label: 'Radicals', weight: 2, generate: generate_simplify_radical },
+          { id: 'lcm', label: 'LCM', weight: 1, generate: generate_lcm }
+        ]
+      },
+      {
+        id: 'QUAD_FACTOR',
+        label: 'Quadratics',
+        default_on: true,
+        subproblems: [
+          { id: 'monic', label: 'Monic', weight: 3, generate: generate_monic_quad },
+          { id: 'diff_sq', label: 'Diff of Squares', weight: 1, generate: () => generate_special_form('diff_sq') },
+          { id: 'perf_sq', label: 'Perfect Square', weight: 1, generate: () => generate_special_form('perf_sq') },
+          { id: 'cubes', label: 'Sum/Diff Cubes', weight: 1, generate: () => generate_special_form('cubes') },
+          { id: 'complete_sq', label: 'Complete Square', weight: 3, generate: generate_complete_square },
+          { id: 'non_monic', label: 'Non-Monic', weight: 3, generate: generate_non_monic_quad },
+          { id: 'quad_formula', label: 'Quad Formula', weight: 2, generate: generate_quad_formula },
+          { id: 'discriminant', label: 'Discriminant', weight: 1, generate: generate_discriminant },
+          { id: 'vieta', label: "Vieta's", weight: 1, generate: generate_vieta }
+        ]
+      },
+      {
+        id: 'TRIG_UNIT',
+        label: 'Trig',
+        default_on: true,
+        subproblems: [
+          { id: 'forward', label: 'Forward', weight: 40, generate: generate_trig_forward },
+          { id: 'inverse', label: 'Inverse', weight: 25, generate: generate_trig_inverse },
+          { id: 'composition', label: 'Composition', weight: 20, generate: generate_trig_composition },
+          { id: 'deg_rad', label: 'Deg ↔ Rad', weight: 15, generate: generate_deg_rad }
+        ]
+      },
+      {
+        id: 'TRIG_ID',
+        label: 'Trig Identities',
+        default_on: true,
+        subproblems: [
+          { id: 'pythag', label: 'Pythagorean', weight: 2, generate: () => generate_trig_identity(0) },
+          { id: 'double', label: 'Double-Angle', weight: 2, generate: () => generate_trig_identity(1) },
+          { id: 'power_half', label: 'Power / Half-Angle', weight: 2, generate: () => generate_trig_identity(2) },
+          { id: 'sum_diff', label: 'Sum / Diff', weight: 1, generate: () => generate_trig_identity(3) },
+          { id: 'sym_cofunc', label: 'Even/Odd & Cofunc', weight: 1, generate: () => generate_trig_identity(4) }
+        ]
+      },
+      {
+        id: 'CALC_CORE',
+        label: 'Calculus',
+        default_on: true,
+        subproblems: [
+          { id: 'deriv', label: 'Derivatives', weight: 30, generate: generate_calc_derivative },
+          { id: 'antideriv', label: 'Antiderivatives', weight: 30, generate: generate_calc_antiderivative },
+          { id: 'scaled', label: 'Chain / u-Sub', weight: 20, generate: generate_calc_scaled },
+          { id: 'limit', label: 'Limits', weight: 20, generate: generate_calc_limit }
+        ]
+      },
+      {
+        id: 'LIN_ALG',
+        label: 'Linear Algebra',
+        default_on: true,
+        subproblems: [
+          { id: 'vec', label: 'Dot & Norm', weight: 1, generate: generate_vec_dot_norm },
+          { id: 'det', label: '2×2 Det', weight: 1, generate: generate_det_2x2 },
+          { id: 'mat_vec', label: 'Mat × Vec', weight: 1, generate: generate_mat_vec },
+          { id: 'inv', label: '2×2 Inverse', weight: 1, generate: generate_inv_2x2 },
+          { id: 'eig', label: '2×2 Eigenvalues', weight: 1, generate: generate_eig_2x2 }
+        ]
+      },
+      {
+        id: 'COMPLEX',
+        label: 'Complex',
+        default_on: true,
+        subproblems: [
+          { id: 'pow_i', label: 'Powers of i', weight: 1, generate: generate_complex_pow_i },
+          { id: 'mod_conj', label: 'Mod & Conj', weight: 2, generate: generate_complex_mod_conj },
+          { id: 'arith', label: 'Arithmetic', weight: 2, generate: generate_complex_arith },
+          { id: 'polar', label: 'Polar ↔ Rect', weight: 2, generate: generate_complex_polar }
+        ]
+      },
+      {
+        id: 'SERIES_BINOM',
+        label: 'Series & Binomial',
+        default_on: true,
+        subproblems: [
+          { id: 'geom', label: 'Geom Series', weight: 1, generate: generate_geom_series },
+          { id: 'maclaurin', label: 'Maclaurin', weight: 1, generate: generate_maclaurin },
+          { id: 'binomial', label: 'Binomial', weight: 1, generate: generate_binomial }
+        ]
+      },
+      {
+        id: 'GEOMETRY',
+        label: 'Geometry',
+        default_on: true,
+        subproblems: [
+          { id: 'trapezoid', label: 'Trapezoid', weight: 1, generate: generate_geo_trapezoid },
+          { id: 'parallelogram', label: 'Parallelogram', weight: 1, generate: generate_geo_parallelogram },
+          { id: 'triangle', label: 'Triangle', weight: 1, generate: generate_geo_triangle },
+          { id: 'equilateral', label: 'Equilateral', weight: 1, generate: generate_geo_equilateral },
+          { id: 'special_right', label: 'Special Right', weight: 1, generate: generate_geo_special_right },
+          { id: 'sector', label: 'Sector / Arc', weight: 1, generate: generate_geo_sector },
+          { id: 'circle_angle', label: 'Circle Angle', weight: 1, generate: generate_geo_circle_angle },
+          { id: 'sphere', label: 'Sphere', weight: 1, generate: generate_geo_sphere },
+          { id: 'cylinder', label: 'Cylinder', weight: 1, generate: generate_geo_cylinder },
+          { id: 'cone', label: 'Cone', weight: 1, generate: generate_geo_cone },
+          { id: 'pyramid', label: 'Pyramid', weight: 1, generate: generate_geo_pyramid }
+        ]
+      }
     ];
 
     const ACTIVE_STORAGE_KEY = 'mental_math_active_categories';
+    const RAIL_STORAGE_KEY = 'mental_math_show_rail';
+
+    /** @type {Record<string, FormulaRailItem[]>} */
+    const FORMULA_RAILS = {
+      ALG_LOG: [
+        { label: 'definition', latex: 'b^y = a \\iff \\log_b a = y' },
+        { label: 'basics', latex: '\\log_b 1 = 0,\\;\\; \\log_b b = 1' },
+        { label: 'product', latex: '\\log_b(uv) = \\log_b u + \\log_b v' },
+        { label: 'quotient', latex: '\\log_b\\!\\left(\\tfrac{u}{v}\\right) = \\log_b u - \\log_b v' },
+        { label: 'power', latex: '\\log_b(a^k) = k\\log_b a' },
+        { label: 'change of base', latex: '\\log_b a = \\tfrac{\\ln a}{\\ln b}' },
+        { label: 'common / recip', latex: '\\log_{r^a}(r^b) = \\tfrac{b}{a},\\;\\; \\log_{1/b} a = -\\log_b a' },
+        { label: 'inverse cancel', latex: '\\log_b(b^k) = k,\\;\\; b^{k\\log_b v} = v^k' },
+        { label: 'exp split', latex: 'e^{A \\pm B} = e^A e^{\\pm B}' }
+      ],
+      QUAD_FACTOR: [
+        { label: 'monic', latex: 'p + q = b,\\;\\; pq = c' },
+        { label: 'non-monic', latex: '(ax + p)(x + q),\\;\\; aq + p = b' },
+        { label: 'diff sq', latex: 'A^2 - B^2 = (A - B)(A + B)' },
+        { label: 'perf sq', latex: 'A^2 \\pm 2AB + B^2 = (A \\pm B)^2' },
+        { label: 'cubes (soap)', latex: 'A^3 \\pm B^3 = (A \\pm B)(A^2 \\mp AB + B^2)' },
+        { label: 'complete sq', latex: 'x^2 + 2hx + c = (x + h)^2 + c - h^2' },
+        { label: 'neg complete sq', latex: 'c + 2hx - x^2 = (c + h^2) - (x - h)^2' },
+        { label: 'even-b roots', latex: 'x = -h \\pm \\sqrt{h^2 - c}' },
+        { label: 'discriminant', latex: '\\Delta = b^2 - 4ac\\;\\; (>0:2,\\; 0:1,\\; <0:0)' },
+        { label: 'vieta', latex: 'r_1 + r_2 = -\\tfrac{b}{a},\\;\\; r_1 r_2 = \\tfrac{c}{a}' },
+        { label: 'from roots', latex: 'x^2 - (r_1 + r_2)x + r_1 r_2 = 0' }
+      ],
+      TRIG_UNIT: [
+        { label: '0, π/6, π/4, π/3, π/2', latex: '\\sin = \\tfrac{\\sqrt{0,1,2,3,4}}{2}\\;\\;(\\cos\\text{ rev})' },
+        { label: 'signs (astc)', latex: '\\text{Q1:All}\\;\\; \\text{Q2:}\\sin\\;\\; \\text{Q3:}\\tan\\;\\; \\text{Q4:}\\cos' },
+        { label: 'reciprocals', latex: '\\sec=\\tfrac{1}{\\cos},\\;\\; \\csc=\\tfrac{1}{\\sin},\\;\\; \\cot=\\tfrac{1}{\\tan}' },
+        { label: 'arcsin / arctan', latex: '[-\\tfrac{\\pi}{2},\\tfrac{\\pi}{2}]\\;\\;(\\text{open for }\\arctan)' },
+        { label: 'arccos', latex: '[0,\\pi]' },
+        { label: 'deg ↔ rad', latex: '\\pi = 180^\\circ\\;\\;(\\tfrac{\\pi}{6}=30^\\circ,\\; \\tfrac{\\pi}{4}=45^\\circ,\\; \\tfrac{\\pi}{3}=60^\\circ)' },
+        { label: 'triples', latex: '3\\text{-}4\\text{-}5,\\;\\; 5\\text{-}12\\text{-}13,\\;\\; 8\\text{-}15\\text{-}17,\\;\\; 7\\text{-}24\\text{-}25' }
+      ],
+      COMPLEX: [
+        { label: 'i cycle', latex: 'i^2 = -1,\\;\\; i^3 = -i,\\;\\; i^4 = 1,\\;\\; \\tfrac{1}{i} = -i' },
+        { label: 'modulus', latex: '|a + bi| = \\sqrt{a^2 + b^2}' },
+        { label: 'conjugate', latex: '(a + bi)(a - bi) = a^2 + b^2' },
+        { label: 'square', latex: '(a + bi)^2 = (a^2 - b^2) + 2abi' },
+        { label: 'division', latex: '\\tfrac{z}{w} = \\tfrac{z\\bar{w}}{|w|^2}' },
+        { label: 'euler / polar', latex: 're^{i\\theta} = r(\\cos\\theta + i\\sin\\theta),\\;\\; \\theta \\in (-\\pi,\\pi]' },
+        { label: 'de moivre', latex: '(re^{i\\theta})^n = r^n e^{in\\theta}' }
+      ]
+    };
+
+    /**
+     * Builds the initial per-category active sub-problem sets (all enabled by default).
+     * @returns {Map<string, Set<string>>}
+     */
+    function init_active_subproblems() {
+      const map = new Map();
+      for (let i = 0; i < CATEGORIES.length; i += 1) {
+        const cat = CATEGORIES[i];
+        map.set(cat.id, new Set(cat.subproblems.map((sub) => sub.id)));
+      }
+      return map;
+    }
+
+    /**
+     * Looks up a CategorySpec by ID.
+     * @param {string|null} category_id
+     * @returns {CategorySpec|null}
+     */
+    function get_category_by_id(category_id) {
+      if (!category_id) return null;
+      for (let i = 0; i < CATEGORIES.length; i += 1) {
+        if (CATEGORIES[i].id === category_id) return CATEGORIES[i];
+      }
+      return null;
+    }
 
     /**
      * Loads persisted active category IDs from localStorage, falling back to defaults.
@@ -3634,38 +4264,343 @@
       }
     }
 
+    /**
+     * Loads persisted peripheral rail visibility from localStorage (defaults to true).
+     * @returns {boolean}
+     */
+    function load_show_rail() {
+      try {
+        const raw = window.localStorage.getItem(RAIL_STORAGE_KEY);
+        if (raw !== null) return raw === 'true';
+      } catch (_err) {
+        // Fall back to visible when storage is unavailable.
+      }
+      return true;
+    }
+
+    /**
+     * Saves peripheral rail visibility to localStorage.
+     * @returns {void}
+     */
+    function save_show_rail() {
+      try {
+        window.localStorage.setItem(RAIL_STORAGE_KEY, String(app_state.show_rail));
+      } catch (_err) {
+        // Ignore quota or privacy-mode storage failures.
+      }
+    }
+
     /** @type {AppState} */
     const app_state = {
       active_categories: load_active_categories(),
+      active_subproblems: init_active_subproblems(),
+      debug_mode: false,
+      debug_category_id: null,
+      show_rail: load_show_rail(),
+      rendered_rail_category_id: null,
       current_question: null,
       is_revealed: false
     };
 
     const primes_rail = document.getElementById('primes_rail');
+    const formula_rail = document.getElementById('formula_rail');
     const math_container = document.getElementById('math_container');
     const prompt_text = document.getElementById('prompt_text');
+    const debug_bar = document.getElementById('debug_bar');
     const category_bar = document.getElementById('category_bar');
 
     /**
-     * Populates the peripheral primes reference list once at startup.
+     * Returns enabled sub-problems for a category (all sub-problems when debug mode is off).
+     * @param {CategorySpec} cat
+     * @returns {SubproblemSpec[]}
+     */
+    function get_enabled_subproblems(cat) {
+      if (!app_state.debug_mode) return cat.subproblems;
+      const active = app_state.active_subproblems.get(cat.id);
+      if (!active) return cat.subproblems;
+      return cat.subproblems.filter((sub) => active.has(sub.id));
+    }
+
+    /**
+     * Determines which active category's sub-problems should be shown in the debug bar.
+     * @returns {string|null}
+     */
+    function resolve_debug_category_id() {
+      if (app_state.active_categories.size === 0) return null;
+      if (app_state.active_categories.size === 1) {
+        return Array.from(app_state.active_categories)[0];
+      }
+      if (app_state.debug_category_id && app_state.active_categories.has(app_state.debug_category_id)) {
+        return app_state.debug_category_id;
+      }
+      if (app_state.current_question && app_state.active_categories.has(app_state.current_question.category_id)) {
+        return app_state.current_question.category_id;
+      }
+      for (let i = 0; i < CATEGORIES.length; i += 1) {
+        if (app_state.active_categories.has(CATEGORIES[i].id)) return CATEGORIES[i].id;
+      }
+      return null;
+    }
+
+    /**
+     * Returns true when at least one active category has at least one enabled sub-problem.
+     * @returns {boolean}
+     */
+    function has_runnable_subproblem() {
+      for (let i = 0; i < CATEGORIES.length; i += 1) {
+        const cat = CATEGORIES[i];
+        if (!app_state.active_categories.has(cat.id)) continue;
+        if (get_enabled_subproblems(cat).length > 0) return true;
+      }
+      return false;
+    }
+
+    /**
+     * Rebuilds the debug sub-problem selector bar for the focused category.
      * @returns {void}
      */
-    function render_primes_rail() {
-      primes_rail.innerHTML = '';
-      for (let i = 0; i < PRIMES_UP_TO_MAX.length; i += 1) {
-        const span = document.createElement('span');
-        span.textContent = String(PRIMES_UP_TO_MAX[i]);
-        primes_rail.appendChild(span);
+    function render_debug_bar() {
+      if (!app_state.debug_mode) {
+        debug_bar.classList.add('is_hidden');
+        return;
+      }
+
+      debug_bar.classList.remove('is_hidden');
+      debug_bar.innerHTML = '';
+
+      const cat_id = resolve_debug_category_id();
+      app_state.debug_category_id = cat_id;
+      const cat = get_category_by_id(cat_id);
+
+      const label = document.createElement('span');
+      label.className = 'debug_label';
+      label.textContent = cat ? `DEBUG · ${cat.label}` : 'DEBUG · Select a category';
+      debug_bar.appendChild(label);
+
+      if (!cat) return;
+
+      const active_subs = app_state.active_subproblems.get(cat.id);
+      const all_selected = active_subs.size === cat.subproblems.length;
+
+      const all_btn = document.createElement('button');
+      all_btn.type = 'button';
+      all_btn.className = all_selected ? 'category_btn is_active' : 'category_btn';
+      all_btn.textContent = all_selected ? 'None' : 'All';
+      all_btn.addEventListener('click', () => {
+        all_btn.blur();
+        toggle_all_subproblems(cat.id);
+      });
+      debug_bar.appendChild(all_btn);
+
+      const sep = document.createElement('span');
+      sep.className = 'category_sep';
+      sep.setAttribute('aria-hidden', 'true');
+      debug_bar.appendChild(sep);
+
+      const cur = app_state.current_question;
+      for (let i = 0; i < cat.subproblems.length; i += 1) {
+        const sub = cat.subproblems[i];
+        const is_active = active_subs.has(sub.id);
+        const is_current = cur !== null && cur.category_id === cat.id && cur.subproblem_id === sub.id;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'category_btn';
+        if (is_active) btn.classList.add('is_active');
+        if (is_current) btn.classList.add('is_current');
+        btn.textContent = sub.label;
+        btn.addEventListener('click', () => {
+          btn.blur();
+          toggle_subproblem(cat.id, sub.id);
+        });
+        debug_bar.appendChild(btn);
       }
     }
 
     /**
-     * Shows the left-periphery primes list whenever Primes & Factoring is active.
+     * Toggles all sub-problems for a given category in debug mode.
+     * @param {string} category_id
      * @returns {void}
      */
-    function update_primes_rail_visibility() {
-      const is_active = app_state.active_categories.has('PRIMES_FACTORING');
-      primes_rail.classList.toggle('is_hidden', !is_active);
+    function toggle_all_subproblems(category_id) {
+      const cat = get_category_by_id(category_id);
+      if (!cat) return;
+      const active_subs = app_state.active_subproblems.get(category_id);
+      const all_selected = active_subs.size === cat.subproblems.length;
+      const was_empty_stage = app_state.current_question === null;
+
+      active_subs.clear();
+      if (!all_selected) {
+        for (let i = 0; i < cat.subproblems.length; i += 1) {
+          active_subs.add(cat.subproblems[i].id);
+        }
+      }
+
+      render_debug_bar();
+
+      const current_disabled = app_state.current_question !== null &&
+        app_state.current_question.category_id === category_id &&
+        active_subs.size === 0;
+
+      if (was_empty_stage || current_disabled || !has_runnable_subproblem()) {
+        next_question();
+      }
+    }
+
+    /**
+     * Toggles a single sub-problem for a given category in debug mode.
+     * @param {string} category_id
+     * @param {string} subproblem_id
+     * @returns {void}
+     */
+    function toggle_subproblem(category_id, subproblem_id) {
+      const active_subs = app_state.active_subproblems.get(category_id);
+      if (!active_subs) return;
+      const was_empty_stage = app_state.current_question === null;
+
+      if (active_subs.has(subproblem_id)) {
+        active_subs.delete(subproblem_id);
+      } else {
+        active_subs.add(subproblem_id);
+      }
+
+      render_debug_bar();
+
+      const current_disabled = app_state.current_question !== null &&
+        app_state.current_question.category_id === category_id &&
+        app_state.current_question.subproblem_id === subproblem_id &&
+        !active_subs.has(subproblem_id);
+
+      if (was_empty_stage || current_disabled || !has_runnable_subproblem()) {
+        next_question();
+      }
+    }
+
+    /**
+     * Toggles debug mode on/off (key '0') and syncs the displayed card with active sub-problem filters.
+     * @returns {void}
+     */
+    function toggle_debug_mode() {
+      app_state.debug_mode = !app_state.debug_mode;
+      if (app_state.debug_mode) {
+        app_state.debug_category_id = resolve_debug_category_id();
+      }
+      render_debug_bar();
+
+      const cur = app_state.current_question;
+      if (cur === null) {
+        if (has_runnable_subproblem()) next_question();
+        return;
+      }
+
+      if (app_state.debug_mode) {
+        const active_subs = app_state.active_subproblems.get(cur.category_id);
+        if (active_subs && cur.subproblem_id && !active_subs.has(cur.subproblem_id)) {
+          next_question();
+        }
+      }
+    }
+
+    /**
+     * Populates the peripheral primes reference list and LCM formula once at startup.
+     * @returns {void}
+     */
+    function render_primes_rail() {
+      primes_rail.innerHTML = '';
+      const grid = document.createElement('div');
+      grid.className = 'primes_grid';
+      for (let i = 0; i < PRIMES_UP_TO_MAX.length; i += 1) {
+        const span = document.createElement('span');
+        span.textContent = String(PRIMES_UP_TO_MAX[i]);
+        grid.appendChild(span);
+      }
+      primes_rail.appendChild(grid);
+
+      const lcm_row = document.createElement('div');
+      lcm_row.className = 'formula_rail_item';
+
+      const lbl = document.createElement('span');
+      lbl.className = 'formula_rail_label';
+      lbl.textContent = 'lcm';
+
+      const expr = document.createElement('span');
+      expr.className = 'formula_rail_math';
+      const lcm_latex = '\\operatorname{lcm}(a,b) = \\tfrac{a}{\\gcd(a,b)} \\cdot b';
+      try {
+        katex.render(lcm_latex, expr, {
+          displayMode: false,
+          throwOnError: false
+        });
+      } catch (_err) {
+        expr.textContent = lcm_latex;
+      }
+
+      lcm_row.appendChild(lbl);
+      lcm_row.appendChild(expr);
+      primes_rail.appendChild(lcm_row);
+    }
+
+    /**
+     * Renders a category's peripheral formula list into formula_rail via KaTeX.
+     * @param {string} category_id
+     * @returns {void}
+     */
+    function render_formula_rail(category_id) {
+      const items = FORMULA_RAILS[category_id];
+      formula_rail.innerHTML = '';
+      if (!items) return;
+
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i];
+        const row = document.createElement('div');
+        row.className = 'formula_rail_item';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'formula_rail_label';
+        lbl.textContent = item.label;
+
+        const expr = document.createElement('span');
+        expr.className = 'formula_rail_math';
+        try {
+          katex.render(item.latex, expr, {
+            displayMode: false,
+            throwOnError: false
+          });
+        } catch (_err) {
+          expr.textContent = item.latex;
+        }
+
+        row.appendChild(lbl);
+        row.appendChild(expr);
+        formula_rail.appendChild(row);
+      }
+      app_state.rendered_rail_category_id = category_id;
+    }
+
+    /**
+     * Updates visibility and contents of the left-periphery reference rails.
+     * @returns {void}
+     */
+    function update_peripheral_rails() {
+      const cur_cat = app_state.current_question ? app_state.current_question.category_id : null;
+      const show_primes = app_state.show_rail && cur_cat === 'PRIMES_FACTORING';
+      const show_formulas = app_state.show_rail && cur_cat !== null && Boolean(FORMULA_RAILS[cur_cat]);
+
+      primes_rail.classList.toggle('is_hidden', !show_primes);
+      if (show_formulas && app_state.rendered_rail_category_id !== cur_cat) {
+        render_formula_rail(cur_cat);
+      }
+      formula_rail.classList.toggle('is_hidden', !show_formulas);
+    }
+
+    /**
+     * Toggles peripheral reference rails on/off (key '9') and persists the preference.
+     * @returns {void}
+     */
+    function toggle_peripheral_rails() {
+      app_state.show_rail = !app_state.show_rail;
+      save_show_rail();
+      update_peripheral_rails();
     }
 
     /**
@@ -3674,7 +4609,7 @@
      */
     function toggle_all_categories() {
       const all_selected = app_state.active_categories.size === CATEGORIES.length;
-      const was_empty = app_state.active_categories.size === 0;
+      const was_empty = app_state.current_question === null;
 
       app_state.active_categories.clear();
       if (!all_selected) {
@@ -3685,6 +4620,7 @@
 
       save_active_categories();
       render_categories();
+      render_debug_bar();
 
       if (app_state.active_categories.size === 0 || was_empty) {
         next_question();
@@ -3732,7 +4668,7 @@
         category_bar.appendChild(btn);
       }
 
-      update_primes_rail_visibility();
+      update_peripheral_rails();
     }
 
     /**
@@ -3741,21 +4677,23 @@
      * @returns {void}
      */
     function toggle_category(category_id) {
-      const was_empty = app_state.active_categories.size === 0;
+      const was_empty = app_state.current_question === null;
       if (app_state.active_categories.has(category_id)) {
         app_state.active_categories.delete(category_id);
       } else {
         app_state.active_categories.add(category_id);
+        app_state.debug_category_id = category_id;
       }
 
       save_active_categories();
       render_categories();
+      render_debug_bar();
 
       const active_empty = app_state.active_categories.size === 0;
       const current_disabled = app_state.current_question !== null &&
         !app_state.active_categories.has(app_state.current_question.category_id);
 
-      if (active_empty || was_empty || current_disabled) {
+      if (active_empty || was_empty || current_disabled || !has_runnable_subproblem()) {
         next_question();
       }
     }
@@ -3791,12 +4729,32 @@
         math_container.classList.add('is_empty');
         prompt_text.textContent = '';
         prompt_text.classList.add('is_hidden');
+        render_debug_bar();
+        update_peripheral_rails();
         return;
       }
 
-      const chosen = pick_random(enabled);
-      const question = chosen.generate();
+      const runnable = enabled.filter((c) => get_enabled_subproblems(c).length > 0);
+      if (runnable.length === 0) {
+        app_state.current_question = null;
+        math_container.textContent = 'Select a sub-problem';
+        math_container.classList.add('is_empty');
+        prompt_text.textContent = '';
+        prompt_text.classList.add('is_hidden');
+        render_debug_bar();
+        update_peripheral_rails();
+        return;
+      }
+
+      const chosen_cat = pick_random(runnable);
+      const chosen_sub = pick_weighted(get_enabled_subproblems(chosen_cat));
+      const question = chosen_sub.generate();
+      question.subproblem_id = chosen_sub.id;
       app_state.current_question = question;
+
+      if (app_state.debug_mode) {
+        app_state.debug_category_id = chosen_cat.id;
+      }
 
       if (question.svg) {
         math_container.innerHTML = question.svg;
@@ -3805,6 +4763,8 @@
       }
       prompt_text.textContent = question.prompt;
       prompt_text.classList.toggle('is_hidden', question.prompt.length === 0);
+      render_debug_bar();
+      update_peripheral_rails();
     }
 
     /**
@@ -3829,11 +4789,25 @@
     }
 
     /**
-     * Handles Spacebar reveal/advance navigation.
+     * Handles Spacebar reveal/advance, '9' peripheral rail toggle, and '0' debug mode toggle.
      * @param {KeyboardEvent} event
      * @returns {void}
      */
     function handle_keydown(event) {
+      if (event.key === '9' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (event.repeat) return;
+        event.preventDefault();
+        toggle_peripheral_rails();
+        return;
+      }
+
+      if (event.key === '0' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (event.repeat) return;
+        event.preventDefault();
+        toggle_debug_mode();
+        return;
+      }
+
       if (event.key !== ' ' && event.code !== 'Space') return;
       event.preventDefault();
       if (event.repeat) return;
