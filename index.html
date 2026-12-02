@@ -2591,6 +2591,8 @@
         { expr: '\\sec x\\tan x', ans: '\\sec x + C' },
         { expr: '\\csc x\\cot x', ans: '-\\csc x + C' },
         { expr: '\\tan x', ans: '\\ln|\\sec x| + C' },
+        { expr: '\\cot x', ans: '\\ln|\\sin x| + C' },
+        { expr: '\\sec x', ans: '\\ln|\\sec x + \\tan x| + C' },
         { expr: 'e^x', ans: 'e^x + C' },
         { expr: '\\frac{1}{x}', ans: '\\ln|x| + C' },
         { expr: '\\frac{1}{1 + x^2}', ans: '\\arctan x + C' },
@@ -2615,7 +2617,7 @@
       const mode = pick_random([
         'd_exp', 'i_exp', 'd_neg_exp', 'i_neg_exp',
         'd_sin', 'i_sin', 'd_cos', 'i_cos',
-        'i_sec2', 'i_lin_recip', 'i_arctan_a', 'i_arcsin_a'
+        'd_ln_kx', 'i_sec2', 'i_lin_recip', 'i_arctan_a', 'i_arcsin_a'
       ]);
 
       if (mode === 'd_exp') {
@@ -2641,6 +2643,9 @@
       }
       if (mode === 'i_cos') {
         return { category_id: 'CALC_CORE', latex: `\\int \\cos(${k}x)\\,dx`, prompt: '', answer_latex: `\\frac{1}{${k}}\\sin(${k}x) + C`, answer_text: '' };
+      }
+      if (mode === 'd_ln_kx') {
+        return { category_id: 'CALC_CORE', latex: `\\frac{d}{dx}\\left[\\ln(${k}x)\\right]`, prompt: '', answer_latex: '\\frac{1}{x}', answer_text: '' };
       }
       if (mode === 'i_sec2') {
         return { category_id: 'CALC_CORE', latex: `\\int \\sec^2(${k}x)\\,dx`, prompt: '', answer_latex: `\\frac{1}{${k}}\\tan(${k}x) + C`, answer_text: '' };
@@ -4194,6 +4199,15 @@
         { label: 'deg ↔ rad', latex: '\\pi = 180^\\circ\\;\\;(\\tfrac{\\pi}{6}=30^\\circ,\\; \\tfrac{\\pi}{4}=45^\\circ,\\; \\tfrac{\\pi}{3}=60^\\circ)' },
         { label: 'triples', latex: '3\\text{-}4\\text{-}5,\\;\\; 5\\text{-}12\\text{-}13,\\;\\; 8\\text{-}15\\text{-}17,\\;\\; 7\\text{-}24\\text{-}25' }
       ],
+      TRIG_ID: [
+        { label: 'pythagorean', latex: '\\sin^2 x + \\cos^2 x = 1\\;\\;(\\div\\cos^2,\\;\\div\\sin^2)' },
+        { label: 'double angle', latex: '\\sin 2x = 2\\sin x\\cos x,\\;\\; \\cos 2x = \\cos^2 x - \\sin^2 x' },
+        { label: 'power reduce', latex: '\\sin^2 x = \\tfrac{1-\\cos 2x}{2},\\;\\; \\cos^2 x = \\tfrac{1+\\cos 2x}{2}' },
+        { label: 'sin sum/diff', latex: '\\sin(A\\pm B) = \\sin A\\cos B \\pm \\cos A\\sin B' },
+        { label: 'cos sum/diff', latex: '\\cos(A\\pm B) = \\cos A\\cos B \\mp \\sin A\\sin B' },
+        { label: 'tan sum/diff', latex: '\\tan(A\\pm B) = \\tfrac{\\tan A \\pm \\tan B}{1 \\mp \\tan A\\tan B}' },
+        { label: 'even/odd & co', latex: '\\cos(-x)=\\cos x,\\; \\sin(-x)=-\\sin x,\\; f(\\tfrac{\\pi}{2}-x)=\\text{co-}f(x)' }
+      ],
       COMPLEX: [
         { label: 'i cycle', latex: 'i^2 = -1,\\;\\; i^3 = -i,\\;\\; i^4 = 1,\\;\\; \\tfrac{1}{i} = -i' },
         { label: 'modulus', latex: '|a + bi| = \\sqrt{a^2 + b^2}' },
@@ -4202,6 +4216,37 @@
         { label: 'division', latex: '\\tfrac{z}{w} = \\tfrac{z\\bar{w}}{|w|^2}' },
         { label: 'euler / polar', latex: 're^{i\\theta} = r(\\cos\\theta + i\\sin\\theta),\\;\\; \\theta \\in (-\\pi,\\pi]' },
         { label: 'de moivre', latex: '(re^{i\\theta})^n = r^n e^{in\\theta}' }
+      ],
+      CALC_CORE: [
+        { label: 'power rule', latex: '(x^n)\' = nx^{n-1},\\;\\; \\int x^n\\,dx = \\tfrac{x^{n+1}}{n+1}' },
+        { label: 'linear scale', latex: '\\tfrac{d}{dx}f(kx) = kf\'(kx),\\;\\; \\int f(kx)\\,dx = \\tfrac{1}{k}F(kx)' },
+        { label: 'general base', latex: '(b^x)\' = b^x\\ln b,\\;\\; (\\log_b x)\' = \\tfrac{1}{x\\ln b}' },
+        { label: '1/a forms', latex: '\\int\\tfrac{dx}{x^2+a^2} = \\tfrac{1}{a}\\arctan\\tfrac{x}{a},\\;\\; \\int\\tfrac{dx}{\\sqrt{a^2-x^2}} = \\arcsin\\tfrac{x}{a}' },
+        { label: 'euler limit', latex: '\\lim_{n\\to\\infty}(1+\\tfrac{a}{n})^n = e^a' },
+        { label: 'growth order', latex: '\\ln x \\ll x^p \\ll b^x' }
+      ],
+      LIN_ALG: [
+        { label: 'dot / norm', latex: 'u \\cdot v = \\sum u_i v_i,\\;\\; \\|u\\| = \\sqrt{\\sum u_i^2}' },
+        { label: '2×2 det', latex: '\\det\\begin{pmatrix}a & b\\\\c & d\\end{pmatrix} = ad - bc' },
+        { label: 'mat × vec', latex: '\\begin{pmatrix}a & b\\\\c & d\\end{pmatrix}\\begin{pmatrix}x\\\\y\\end{pmatrix} = \\begin{pmatrix}ax+by\\\\cx+dy\\end{pmatrix}' },
+        { label: '2×2 inverse', latex: 'A^{-1} = \\tfrac{1}{ad-bc}\\begin{pmatrix}d & -b\\\\-c & a\\end{pmatrix}' },
+        { label: '2×2 eig', latex: '\\lambda_1 + \\lambda_2 = \\operatorname{tr}(A),\\;\\; \\lambda_1\\lambda_2 = \\det(A)' }
+      ],
+      SERIES_BINOM: [
+        { label: 'geom series', latex: '\\sum_{n=k}^{\\infty} ar^n = \\tfrac{ar^k}{1-r}\\;\\;(|r|<1)' },
+        { label: 'maclaurin', latex: 'f(x) = \\sum_{n=0}^{\\infty} \\tfrac{f^{(n)}(0)}{n!} x^n' },
+        { label: 'binomial', latex: '\\binom{n}{k} = \\binom{n}{n-k} = \\tfrac{n!}{k!(n-k)!}' }
+      ],
+      GEOMETRY: [
+        { label: 'trap / tri', latex: 'A = \\tfrac{a+b}{2}h,\\;\\; \\tfrac{1}{2}bh,\\;\\; \\tfrac{1}{2}ab\\sin C' },
+        { label: 'equilateral', latex: 'h = \\tfrac{\\sqrt{3}}{2}s,\\;\\; A = \\tfrac{\\sqrt{3}}{4}s^2' },
+        { label: 'special right', latex: '1\\!:\\!\\sqrt{3}\\!:\\!2\\;(30\\text{-}60\\text{-}90),\\;\\; 1\\!:\\!1\\!:\\!\\sqrt{2}' },
+        { label: 'sector / arc', latex: 's = r\\theta,\\;\\; A = \\tfrac{1}{2}r^2\\theta' },
+        { label: 'circle angle', latex: '\\theta_{\\text{inscribed}} = \\tfrac{1}{2}\\theta_{\\text{central}}' },
+        { label: 'sphere', latex: 'V = \\tfrac{4}{3}\\pi r^3,\\;\\; S = 4\\pi r^2' },
+        { label: 'cylinder', latex: 'V = \\pi r^2 h,\\;\\; L = 2\\pi rh,\\;\\; S = 2\\pi r(r+h)' },
+        { label: 'cone', latex: 'V = \\tfrac{1}{3}\\pi r^2 h,\\;\\; L = \\pi r\\ell' },
+        { label: 'pyramid', latex: 'V = \\tfrac{1}{3}s^2 h' }
       ]
     };
 
