@@ -1,7 +1,9 @@
 # Mental Math Trainer (`AlmostNonTrivial.github.io`)
 
 ## Overview
-A single-file, zero-build mental math trainer in `index.html` (plain CSS, vanilla JS, KaTeX, and inline monochrome SVGs). Press **Space** to reveal the answer and **Space** again for the next question. Category toggles (plus an `All`/`None` toggle) are persisted in `localStorage`.
+`index.html` is a minimal directory linking to the two standalone, single-file, zero-build apps:
+- **`drill.html`** — Mental math trainer (plain CSS, vanilla JS, KaTeX, and inline monochrome SVGs). Press **Space** to reveal the answer and **Space** again for the next question. Category toggles (plus an `All`/`None` toggle) are persisted in `localStorage`.
+- **`playground.html`** — 2D Math Playground (interactive programmatic 2D canvas).
 
 ## Goal & Philosophy
 Built to support progressing through **Math Academy's Mathematical Foundations II & III** (and beyond into Calculus, Linear Algebra, ODEs, and Probability) by making recurring 1-step math facts automatic so working memory stays free for higher-level problem structure.
@@ -17,7 +19,13 @@ Core principles:
 - **Algebra, Trig & Geometry:** `Logs & Exp`, `Quadratics`, `Trig`, `Trig Identities`, `Geometry`
 - **MF3 / University core:** `Calculus`, `Linear Algebra`, `Complex`, `Series & Binomial`
 
+## 2D Math Playground (`playground.html`)
+A companion single-file, zero-build programmatic 2D canvas environment for building geometric and analytical intuition across MF2/MF3, Calculus, 2D Linear Algebra, ODEs, and Probability:
+- **Lexical expression language:** Top-to-bottom shared scope, auto-sliders (`a = 1.5`), lambdas (`x => ...`), ternary conditionals (`? :`), comparisons/logic, indexing/property access (`xs[k]`, `.x`, `.y`), comprehensions with filters (`[e for k in a..b if cond]`), and recurrence trajectories (`iterate`, `cobweb`).
+- **2D plotting & geometry:** Explicit `y = f(x)`, polar `r = f(theta)` / `polar_curve`, parametric curves, marching-squares implicit equations & inequality regions (`lhs == rhs`, `<=`, `contour`), draggable points/vectors/Argand complex numbers, and 2×2 matrix transformations with warped grids and eigenlines.
+- **Calculus, ODEs & Probability:** Numerical derivatives (`f'`), `tanline`, `integral`, `riemann`, `roots`, `taylor`, `grad`, 1st-order `slopefield` + `ode`, 2D phase-plane `vfield` + `flow`, 2nd-order `ode2`, plus `ncr`/`npr`, `stem`, `normal`, and `erf`. Includes a `paste` importer and hidden live DOM spec (`#playground_api_doc`) for seamless LLM scene generation.
+
 ## Code Conventions
-- Keep the entire app self-contained in `index.html` with no build step or CSS framework (KaTeX CDN only).
+- Keep each app self-contained in a single HTML file (`index.html`, `drill.html`, `playground.html`) with no build step or CSS framework.
 - Write JavaScript in a procedural, data-oriented, C-like style using `snake_case` and JSDoc annotations.
 - Construct problems backward from clean answers when needed (e.g., unimodular matrices, integer-eigenvalue matrices, exact complex divisions) and verify generators numerically/algebraically after edits.
