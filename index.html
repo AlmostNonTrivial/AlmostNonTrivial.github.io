@@ -97,6 +97,39 @@
     line-height: 1.35;
     min-height: 1.35em;
   }
+
+  #category_bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    pointer-events: none;
+  }
+
+  .category_btn {
+    pointer-events: auto;
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 500;
+    line-height: 1.2;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid #292929;
+    background: #0a0a0a;
+    color: #595959;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .category_btn.enabled {
+    border-color: #575757;
+    background: #292929;
+    color: #ebebeb;
+  }
 </style>
 </head>
 <body>
@@ -109,6 +142,7 @@
     </div>
   </div>
 </main>
+<nav id="category_bar" aria-label="Question categories"></nav>
 <script>
 "use strict";
 
@@ -1811,26 +1845,48 @@ const fermi_generators = [
   generate_fermi_units_physics
 ];
 
-const domain_generators = [
-  arithmetic_generators,
-  probability_generators,
-  fermi_generators
+const question_domains = [
+  { label: "Arithmetic", generators: arithmetic_generators },
+  { label: "Probability", generators: probability_generators },
+  { label: "Fermi", generators: fermi_generators }
 ];
 
 /**
- * @param {string | null} previous_prompt
- * @returns {math_question}
+ * @typedef {Object} generated_question
+ * @property {math_question} question
+ * @property {number} domain_idx
  */
-function generate_next_question(previous_prompt) {
-  let candidate = make_question("", "");
-  for (let i = 0; i < 8; i++) {
-    const domain = pick_random(domain_generators);
-    candidate = pick_random(domain)();
-    if (candidate.prompt !== previous_prompt) {
-      return candidate;
+
+/**
+ * Picks a question uniformly from the currently enabled top-level domains.
+ * @param {string | null} previous_prompt
+ * @param {boolean[]} enabled_domains
+ * @returns {generated_question}
+ */
+function generate_next_question(previous_prompt, enabled_domains) {
+  const active_indices = [];
+  for (let i = 0; i < question_domains.length; i++) {
+    if (enabled_domains[i]) {
+      active_indices.push(i);
     }
   }
-  return candidate;
+  if (active_indices.length === 0) {
+    for (let i = 0; i < question_domains.length; i++) {
+      active_indices.push(i);
+    }
+  }
+
+  let candidate = make_question("", "");
+  let chosen_domain_idx = active_indices[0];
+  for (let i = 0; i < 8; i++) {
+    chosen_domain_idx = pick_random(active_indices);
+    const domain = question_domains[chosen_domain_idx].generators;
+    candidate = pick_random(domain)();
+    if (candidate.prompt !== previous_prompt) {
+      return { question: candidate, domain_idx: chosen_domain_idx };
+    }
+  }
+  return { question: candidate, domain_idx: chosen_domain_idx };
 }
 
 const prompt_el = document.getElementById("prompt");
@@ -1838,16 +1894,35 @@ const reveal_el = document.getElementById("reveal");
 const answer_el = document.getElementById("answer");
 const note_el = document.getElementById("note");
 const surface_el = document.getElementById("surface");
+const category_bar_el = document.getElementById("category_bar");
 
-/** @type {math_question} */
-let current_question = generate_next_question(null);
+/** @type {boolean[]} */
+const enabled_domains = question_domains.map(function () { return true; });
+/** @type {HTMLButtonElement[]} */
+const category_buttons = [];
+
+/** @type {generated_question} */
+let current_item = generate_next_question(null, enabled_domains);
 let is_answer_visible = false;
 
 /**
- * Renders current_question and visibility state into the DOM without layout shift.
+ * Updates the visual and ARIA toggle state of the bottom category buttons.
+ * @returns {void}
+ */
+function render_category_bar() {
+  for (let i = 0; i < category_buttons.length; i++) {
+    const is_on = enabled_domains[i];
+    category_buttons[i].className = is_on ? "category_btn enabled" : "category_btn";
+    category_buttons[i].setAttribute("aria-pressed", is_on ? "true" : "false");
+  }
+}
+
+/**
+ * Renders current_item and visibility state into the DOM without layout shift.
  * @returns {void}
  */
 function render_state() {
+  const current_question = current_item.question;
   const is_short_prompt = current_question.prompt.indexOf("\n") === -1 && current_question.prompt.length <= 14;
   const is_short_answer = current_question.answer.length <= 6;
 
@@ -1859,6 +1934,7 @@ function render_state() {
 
   note_el.textContent = current_question.note === "" ? "\u00A0" : current_question.note;
   reveal_el.className = is_answer_visible ? "visible" : "";
+  render_category_bar();
 }
 
 /**
@@ -1867,12 +1943,58 @@ function render_state() {
  */
 function handle_advance() {
   if (is_answer_visible) {
-    current_question = generate_next_question(current_question.prompt);
+    current_item = generate_next_question(current_item.question.prompt, enabled_domains);
     is_answer_visible = false;
   } else {
     is_answer_visible = true;
   }
   render_state();
+}
+
+/**
+ * Toggles a major category on/off while keeping at least one category enabled.
+ * @param {number} idx
+ * @returns {void}
+ */
+function toggle_domain(idx) {
+  if (enabled_domains[idx]) {
+    let active_count = 0;
+    for (let i = 0; i < enabled_domains.length; i++) {
+      if (enabled_domains[i]) {
+        active_count++;
+      }
+    }
+    if (active_count <= 1) {
+      return;
+    }
+  }
+  enabled_domains[idx] = !enabled_domains[idx];
+  if (!enabled_domains[current_item.domain_idx]) {
+    current_item = generate_next_question(current_item.question.prompt, enabled_domains);
+    is_answer_visible = false;
+  }
+  render_state();
+}
+
+/**
+ * Builds the bottom category toggle buttons.
+ * @returns {void}
+ */
+function init_category_bar() {
+  for (let i = 0; i < question_domains.length; i++) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "category_btn enabled";
+    btn.textContent = question_domains[i].label;
+    btn.setAttribute("aria-pressed", "true");
+    btn.addEventListener("click", function (event) {
+      event.stopPropagation();
+      toggle_domain(i);
+      btn.blur();
+    });
+    category_bar_el.appendChild(btn);
+    category_buttons.push(btn);
+  }
 }
 
 surface_el.addEventListener("click", handle_advance);
@@ -1886,6 +2008,7 @@ document.addEventListener("keydown", function (event) {
   }
 });
 
+init_category_bar();
 render_state();
 </script>
 </body>
