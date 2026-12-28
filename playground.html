@@ -343,6 +343,24 @@
       cursor: pointer;
     }
 
+    .slider_step_wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 1px;
+      flex-shrink: 0;
+    }
+
+    .slider_step_label {
+      font-family: var(--mono);
+      font-size: 0.62rem;
+      color: var(--fg-dim);
+      user-select: none;
+    }
+
+    .slider_step {
+      width: 34px;
+    }
+
     .sidebar_footer {
       border-top: 1px solid var(--border);
       padding: 8px 10px;
@@ -862,7 +880,7 @@ CONSTANTS:
 
 COMPLEX NUMBERS:
 - Literal: z = a + bi (draggable on canvas); polar(r, theta); cis(theta); r * exp(i * theta)
-- Supports +, -, *, /, ^, sin, cos, tan, sec, csc, cot, exp, ln, log, sqrt
+- Supports +, -, *, /, ^, sin, cos, tan, sec, csc, cot, exp, ln, log, sqrt, root
 - Helpers: re(z), im(z), conj(z), abs(z), arg(z)
 
 VECTORS &amp; POINTS:
@@ -904,7 +922,7 @@ RECURRENCES, SERIES, COMBINATORICS &amp; PROBABILITY:
 - sum(k, a, b, expr), prod(k, a, b, expr)
 - ncr(n, k) / choose(n, k), npr(n, k), fact(n), normal(x, [mu=0], [sigma=1]), erf(x)
 - sin, cos, tan, sec, csc, cot, asin, acos, atan, atan2(y, x), sinh, cosh, tanh
-- exp, ln, log(x) [base 10], log(base, x), log2, sqrt, cbrt, floor, ceil, round, sign, min, max, clamp(x, lo, hi), mod(a, b)
+- exp, ln, log(x) [base 10], log(base, x), log2, sqrt, cbrt, root(x, n), floor, ceil, round, sign, min, max, clamp(x, lo, hi), mod(a, b)
 
 PASTE / IMPORT FORMAT (for user copy-paste into the "paste" panel):
 When suggesting expressions for this playground, output a single fenced code block with one expression per line so the user can paste it straight into the "paste" panel.
@@ -3187,6 +3205,31 @@ path([z^k for k in 0..8])
       def_sc('log2', Math.log2, null);
       def_sc('sqrt', Math.sqrt, (re, im) => c_pow(re, im, 0.5, 0));
       def_sc('cbrt', Math.cbrt, null);
+      def('root', (args) => {
+        if (args.length !== 2) throw new Error('root(x, n) expects 2 arguments');
+        const x = args[0];
+        const n = args[1];
+        if (x.type === 'scalar' && n.type === 'scalar') {
+          if (n.v === 0) return val_scalar(NaN);
+          if (x.v < 0) {
+            const k = Math.round(n.v);
+            if (Math.abs(n.v - k) < 1e-12 && Math.abs(k) % 2 === 1) {
+              return val_scalar(-Math.pow(-x.v, 1 / k));
+            }
+            return val_scalar(NaN);
+          }
+          return val_scalar(Math.pow(x.v, 1 / n.v));
+        }
+        if ((x.type === 'scalar' || x.type === 'complex') && (n.type === 'scalar' || n.type === 'complex')) {
+          const xr = x.type === 'complex' ? x.re : x.v;
+          const xi = x.type === 'complex' ? x.im : 0;
+          const nr = n.type === 'complex' ? n.re : n.v;
+          const ni = n.type === 'complex' ? n.im : 0;
+          const inv_n = c_div(1, 0, nr, ni);
+          return c_pow(xr, xi, inv_n.re, inv_n.im);
+        }
+        throw new Error('root(x, n) expects scalar or complex arguments');
+      });
       def_sc('floor', Math.floor, null);
       def_sc('ceil', Math.ceil, null);
       def_sc('round', Math.round, null);
@@ -4031,7 +4074,7 @@ path([z^k for k in 0..8])
       if (lower === 'n' || lower === 'k' || lower === 'm') {
         const hi = Math.max(12, Math.ceil(val) + 4);
         const lo = val < 0 ? Math.floor(val) - 2 : 1;
-        return { min: lo, max: hi, step: 1, playing: false, dir: 1 };
+        return { min: lo, max: hi, step: Number.isInteger(val) ? 1 : 0.1, playing: false, dir: 1 };
       }
       const mag = Math.max(5, Math.ceil(Math.abs(val) * 2));
       return { min: -mag, max: mag, step: 0.02, playing: false, dir: 1 };
@@ -5990,6 +6033,10 @@ path([z^k for k in 0..8])
             range.step = String(row.slider.step);
             if (document.activeElement !== range) range.value = String(lit.value);
           }
+          const step_inp = el.querySelector('.slider_step');
+          if (step_inp && document.activeElement !== step_inp) {
+            step_inp.value = fmt_num(row.slider.step, 4);
+          }
           const play_btn = el.querySelector('.slider_play');
           if (play_btn) {
             play_btn.classList.toggle('is_playing', row.slider.playing);
@@ -6212,10 +6259,38 @@ path([z^k for k in 0..8])
             }
           });
 
+          const step_wrap = document.createElement('span');
+          step_wrap.className = 'slider_step_wrap';
+          step_wrap.title = 'Step size';
+
+          const step_lbl = document.createElement('span');
+          step_lbl.className = 'slider_step_label';
+          step_lbl.textContent = 'Δ';
+
+          const step_inp = document.createElement('input');
+          step_inp.type = 'text';
+          step_inp.className = 'slider_bound slider_step';
+          step_inp.value = fmt_num(row.slider.step, 4);
+          step_inp.title = 'Step size';
+          step_inp.addEventListener('change', () => {
+            const v = parseFloat(step_inp.value);
+            if (Number.isFinite(v) && v > 0) {
+              row.slider.step = v;
+              sync_row_outputs_in_place();
+              save_state();
+            } else {
+              step_inp.value = fmt_num(row.slider.step, 4);
+            }
+          });
+
+          step_wrap.appendChild(step_lbl);
+          step_wrap.appendChild(step_inp);
+
           slider_el.appendChild(play_btn);
           slider_el.appendChild(min_inp);
           slider_el.appendChild(range_inp);
           slider_el.appendChild(max_inp);
+          slider_el.appendChild(step_wrap);
           row_el.appendChild(slider_el);
         }
 

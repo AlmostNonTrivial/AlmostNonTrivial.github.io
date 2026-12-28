@@ -1,89 +1,1892 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AlmostNonTrivial</title>
-  <style>
-    :root {
-      --bg: #111111;
-      --fg: #eaeaea;
-      --fg-muted: #777777;
-      --border: #262626;
-      --border-hover: #4a4a4a;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Fermi</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #000000;
+    color: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    overflow: hidden;
+  }
 
-    html,
-    body {
-      height: 100%;
-    }
+  #surface {
+    width: 100%;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    cursor: pointer;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
 
-    body {
-      background: var(--bg);
-      color: var(--fg);
-      font-family: var(--sans);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      -webkit-font-smoothing: antialiased;
-    }
+  #stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 26px;
+    max-width: 680px;
+    width: 100%;
+  }
 
-    main {
-      width: 100%;
-      max-width: 360px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
+  #prompt {
+    color: #ffffff;
+    font-weight: 400;
+    white-space: pre-line;
+    line-height: 1.32;
+    word-break: break-word;
+  }
 
-    .dir_link {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 14px 16px;
-      border: 1px solid var(--border);
-      border-radius: 2px;
-      color: var(--fg);
-      text-decoration: none;
-      transition: border-color 120ms ease;
-    }
+  #prompt.short {
+    font-size: clamp(2.5rem, 11vw, 3.5rem);
+    white-space: nowrap;
+  }
 
-    .dir_link:hover {
-      border-color: var(--border-hover);
-    }
+  #prompt.long {
+    font-size: clamp(1.35rem, 5.2vw, 1.85rem);
+  }
 
-    .dir_title {
-      font-size: 0.95rem;
-      font-weight: 500;
-    }
+  #reveal {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    opacity: 0;
+  }
 
-    .dir_path {
-      font-family: var(--mono);
-      font-size: 0.75rem;
-      color: var(--fg-muted);
-    }
-  </style>
+  #reveal.visible {
+    opacity: 1;
+  }
+
+  #answer {
+    color: #b8b8b8;
+    font-weight: 300;
+    line-height: 1.25;
+  }
+
+  #answer.short {
+    font-size: clamp(2.2rem, 9.5vw, 3rem);
+  }
+
+  #answer.long {
+    font-size: clamp(1.3rem, 5vw, 1.9rem);
+  }
+
+  #note {
+    color: #6b6b6b;
+    font-size: clamp(0.85rem, 3.2vw, 0.98rem);
+    font-weight: 400;
+    line-height: 1.35;
+    min-height: 1.35em;
+  }
+</style>
 </head>
 <body>
-  <main>
-    <a class="dir_link" href="drill.html">
-      <span class="dir_title">Mental Math Drill</span>
-      <span class="dir_path">drill.html</span>
-    </a>
-    <a class="dir_link" href="playground.html">
-      <span class="dir_title">2D Math Playground</span>
-      <span class="dir_path">playground.html</span>
-    </a>
-  </main>
+<main id="surface" role="button" tabindex="0" aria-label="Tap or press space to reveal answer or advance">
+  <div id="stack">
+    <div id="prompt"></div>
+    <div id="reveal">
+      <div id="answer"></div>
+      <div id="note"></div>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+
+/**
+ * @typedef {Object} math_question
+ * @property {string} prompt
+ * @property {string} answer
+ * @property {string} note
+ */
+
+/**
+ * @typedef {Object} frac
+ * @property {number} num
+ * @property {number} den
+ */
+
+/**
+ * @param {string} prompt
+ * @param {string} answer
+ * @param {string} [note]
+ * @returns {math_question}
+ */
+function make_question(prompt, answer, note) {
+  return {
+    prompt: String(prompt),
+    answer: String(answer),
+    note: note || ""
+  };
+}
+
+/**
+ * Returns a random integer in [min_val, max_val] inclusive.
+ * @param {number} min_val
+ * @param {number} max_val
+ * @returns {number}
+ */
+function rand_int(min_val, max_val) {
+  return Math.floor(Math.random() * (max_val - min_val + 1)) + min_val;
+}
+
+/**
+ * Picks a uniform random element from an array.
+ * @template T
+ * @param {T[]} arr
+ * @returns {T}
+ */
+function pick_random(arr) {
+  return arr[rand_int(0, arr.length - 1)];
+}
+
+/**
+ * @param {number} base
+ * @param {number} exp
+ * @returns {number}
+ */
+function pow_int(base, exp) {
+  let result = 1;
+  for (let i = 0; i < exp; i++) {
+    result *= base;
+  }
+  return result;
+}
+
+/**
+ * @param {number} a
+ * @param {number} b
+ * @returns {number}
+ */
+function gcd_int(a, b) {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const r = x % y;
+    x = y;
+    y = r;
+  }
+  return x === 0 ? 1 : x;
+}
+
+/**
+ * @param {number} num
+ * @param {number} den
+ * @returns {frac}
+ */
+function reduce_frac(num, den) {
+  const d = gcd_int(num, den);
+  const sign = den < 0 ? -1 : 1;
+  return {
+    num: sign * (num / d),
+    den: sign * (den / d)
+  };
+}
+
+/**
+ * @param {frac} a
+ * @param {frac} b
+ * @returns {frac}
+ */
+function add_frac(a, b) {
+  return reduce_frac(a.num * b.den + b.num * a.den, a.den * b.den);
+}
+
+/**
+ * @param {frac} a
+ * @param {frac} b
+ * @returns {frac}
+ */
+function mul_frac(a, b) {
+  return reduce_frac(a.num * b.num, a.den * b.den);
+}
+
+/**
+ * @param {number} n
+ * @returns {string}
+ */
+function format_commas(n) {
+  const negative = n < 0;
+  const digits = String(Math.abs(n));
+  let out = "";
+  const len = digits.length;
+  for (let i = 0; i < len; i++) {
+    if (i > 0 && (len - i) % 3 === 0) {
+      out += ",";
+    }
+    out += digits[i];
+  }
+  return negative ? "-" + out : out;
+}
+
+/**
+ * @param {number} x
+ * @param {number} [max_decimals]
+ * @returns {string}
+ */
+function format_clean_double(x, max_decimals) {
+  const dec = max_decimals === undefined ? 2 : max_decimals;
+  const rounded_int = Math.round(x);
+  if (Math.abs(x - rounded_int) < 1e-9) {
+    return String(rounded_int);
+  }
+  if (dec >= 1) {
+    const r1 = Math.round(x * 10) / 10;
+    if (Math.abs(x - r1) < 1e-7) {
+      return x.toFixed(1);
+    }
+  }
+  return x.toFixed(dec);
+}
+
+/**
+ * @param {number} x
+ * @returns {string}
+ */
+function format_magnitude(x) {
+  const units = [
+    [1e12, "T"],
+    [1e9, "B"],
+    [1e6, "M"],
+    [1e3, "K"]
+  ];
+  for (let i = 0; i < units.length; i++) {
+    const scale = units[i][0];
+    const suffix = units[i][1];
+    if (x >= scale) {
+      const v = x / scale;
+      if (Math.abs(v - Math.round(v)) < 1e-6) {
+        return String(Math.round(v)) + suffix;
+      }
+      if (v >= 100) {
+        return v.toFixed(0) + suffix;
+      }
+      if (v >= 10) {
+        return v.toFixed(1) + suffix;
+      }
+      return v.toFixed(2) + suffix;
+    }
+  }
+  return format_clean_double(x, 2);
+}
+
+/**
+ * @param {number} j
+ * @returns {string}
+ */
+function format_energy_joules(j) {
+  if (j >= 1e6) {
+    return format_clean_double(j / 1e6, 2) + " MJ";
+  }
+  if (j >= 1e3) {
+    return format_clean_double(j / 1e3, 1) + " kJ";
+  }
+  return format_clean_double(j, 1) + " J";
+}
+
+/**
+ * @param {frac} f
+ * @param {boolean} signed
+ * @returns {string}
+ */
+function format_decimal_part(f, signed) {
+  const val = f.num / f.den;
+  const prefix = signed && f.num > 0 ? "+" : "";
+
+  if ((f.num * 10) % f.den === 0) {
+    return prefix + val.toFixed(1);
+  }
+  if ((f.num * 100) % f.den === 0) {
+    return prefix + val.toFixed(2);
+  }
+  if ((f.num * 1000) % f.den === 0) {
+    return prefix + val.toFixed(3);
+  }
+  if (Math.abs(val) < 0.1) {
+    return "≈ " + prefix + val.toFixed(3);
+  }
+  return "≈ " + prefix + val.toFixed(2);
+}
+
+/**
+ * @param {frac} raw
+ * @returns {string}
+ */
+function format_prob_answer(raw) {
+  const f = reduce_frac(raw.num, raw.den);
+  if (f.den === 1) {
+    return String(f.num);
+  }
+  return f.num + "/" + f.den + " (" + format_decimal_part(f, false) + ")";
+}
+
+/**
+ * @param {number} a
+ * @param {number} b
+ * @returns {string}
+ */
+function format_odds_answer(a, b) {
+  const d = gcd_int(a, b);
+  return (a / d) + " : " + (b / d);
+}
+
+/**
+ * @param {frac} raw
+ * @returns {string}
+ */
+function format_ev_answer(raw) {
+  const f = reduce_frac(raw.num, raw.den);
+  if (f.num === 0) {
+    return "0";
+  }
+  const sign = f.num > 0 ? "+" : "";
+  if (f.den === 1) {
+    return sign + f.num;
+  }
+  return sign + f.num + "/" + f.den + " (" + format_decimal_part(f, true) + ")";
+}
+
+/**
+ * @param {frac} raw
+ * @returns {string}
+ */
+function format_frac_or_int(raw) {
+  const f = reduce_frac(raw.num, raw.den);
+  if (f.den === 1) {
+    return String(f.num);
+  }
+  const val = f.num / f.den;
+  if ((f.num * 100) % f.den === 0) {
+    return f.num + "/" + f.den + " (" + format_clean_double(val, 2) + ")";
+  }
+  return f.num + "/" + f.den + " (≈ " + val.toFixed(1) + ")";
+}
+
+/**
+ * @param {number} n
+ * @param {number} k
+ * @returns {number}
+ */
+function binom_int(n, k) {
+  const m = Math.min(k, n - k);
+  if (m <= 0) {
+    return 1;
+  }
+  let res = 1;
+  for (let i = 0; i < m; i++) {
+    res = (res * (n - i)) / (i + 1);
+  }
+  return res;
+}
+
+/* ============================================================================
+ * 1. Arithmetic Generators
+ * ========================================================================== */
+
+const times_table_factors = [3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14];
+
+/** @type {[number, number][]} */
+const times_table_pairs = (function () {
+  const pairs = [];
+  for (let i = 0; i < times_table_factors.length; i++) {
+    for (let j = 0; j < times_table_factors.length; j++) {
+      const a = times_table_factors[i];
+      const b = times_table_factors[j];
+      if (a < 5 && b < 5) {
+        continue;
+      }
+      pairs.push([a, b]);
+    }
+  }
+  return pairs;
+})();
+
+/**
+ * @returns {math_question}
+ */
+function generate_times_table() {
+  const pair = pick_random(times_table_pairs);
+  return make_question(pair[0] + " × " + pair[1], String(pair[0] * pair[1]));
+}
+
+/**
+ * @returns {math_question}
+ */
+function generate_division_inverse() {
+  const pair = pick_random(times_table_pairs);
+  const divisor = pair[0];
+  const quotient = pair[1];
+  const dividend = divisor * quotient;
+  return make_question(dividend + " ÷ " + divisor, String(quotient));
+}
+
+/**
+ * @param {number} min_val
+ * @param {number} max_val
+ * @returns {number}
+ */
+function pick_non_round_three_digit(min_val, max_val) {
+  let x = rand_int(min_val, max_val);
+  while (x % 10 === 0) {
+    x = rand_int(min_val, max_val);
+  }
+  return x;
+}
+
+/**
+ * @returns {math_question}
+ */
+function generate_three_digit_addition() {
+  const a = pick_non_round_three_digit(112, 989);
+  const b = pick_non_round_three_digit(112, 989);
+  return make_question(a + " + " + b, String(a + b));
+}
+
+/**
+ * @returns {math_question}
+ */
+function generate_three_digit_subtraction() {
+  const a = pick_non_round_three_digit(231, 989);
+  let b = pick_non_round_three_digit(112, a - 35);
+  while ((a - b) % 100 === 0) {
+    b = pick_non_round_three_digit(112, a - 35);
+  }
+  return make_question(a + " − " + b, String(a - b));
+}
+
+/* ============================================================================
+ * 2. Probability Generators
+ * ========================================================================== */
+
+const complement_specs = [
+  { prompt: "2d6:\nat least one 6", fail_num: 5, fail_den: 6, trials: 2 },
+  { prompt: "3d6:\nat least one 6", fail_num: 5, fail_den: 6, trials: 3 },
+  { prompt: "2d6:\nat least one ≥ 5", fail_num: 2, fail_den: 3, trials: 2 },
+  { prompt: "3d6:\nat least one ≥ 5", fail_num: 2, fail_den: 3, trials: 3 },
+  { prompt: "3 coins:\nat least one H", fail_num: 1, fail_den: 2, trials: 3 },
+  { prompt: "4 coins:\nat least one H", fail_num: 1, fail_den: 2, trials: 4 },
+  { prompt: "5 coins:\nat least one H", fail_num: 1, fail_den: 2, trials: 5 }
+];
+
+/**
+ * @returns {math_question}
+ */
+function rule_complement() {
+  const spec = pick_random(complement_specs);
+  const fail_n = pow_int(spec.fail_num, spec.trials);
+  const fail_d = pow_int(spec.fail_den, spec.trials);
+  const ans = reduce_frac(fail_d - fail_n, fail_d);
+  return make_question(
+    spec.prompt,
+    format_prob_answer(ans),
+    "P(≥1) = 1 − P(none)ⁿ = 1 − (" + spec.fail_num + "/" + spec.fail_den + ")^" + spec.trials
+  );
+}
+
+const d6_events = [
+  { label: "6", prob: { num: 1, den: 6 } },
+  { label: "≥ 5", prob: { num: 1, den: 3 } },
+  { label: "≤ 2", prob: { num: 1, den: 3 } },
+  { label: "even", prob: { num: 1, den: 2 } },
+  { label: "≥ 3", prob: { num: 2, den: 3 } },
+  { label: "≤ 4", prob: { num: 2, den: 3 } }
+];
+
+/**
+ * @returns {math_question}
+ */
+function rule_independent_compound() {
+  const mode = rand_int(0, 2);
+  if (mode === 0) {
+    const ev = pick_random(d6_events);
+    const flips = rand_int(1, 2);
+    const coin_label = flips === 1 ? "H" : "2H";
+    const coin_name = flips === 1 ? "Coin" : "2 coins";
+    const ans = mul_frac({ num: 1, den: pow_int(2, flips) }, ev.prob);
+    return make_question(
+      coin_name + " & d6:\n" + coin_label + " and " + ev.label,
+      format_prob_answer(ans),
+      "Independent: P(A ∩ B) = P(A) · P(B)"
+    );
+  }
+  if (mode === 1) {
+    const e1 = pick_random(d6_events);
+    const e2 = pick_random(d6_events);
+    const ans = mul_frac(e1.prob, e2.prob);
+    const prompt = e1.label === e2.label
+      ? "2d6:\nboth " + e1.label
+      : "2d6:\n" + e1.label + ", then " + e2.label;
+    return make_question(
+      prompt,
+      format_prob_answer(ans),
+      "Independent: P(A ∩ B) = P(A) · P(B)"
+    );
+  }
+  const cases = [
+    ["3 coins:\nexactly 2 H", 3, 8],
+    ["4 coins:\nexactly 2 H", 3, 8],
+    ["4 coins:\nexactly 1 H", 1, 4],
+    ["2d6:\nexactly one 6", 5, 18],
+    ["2d6:\nexactly one ≥ 5", 4, 9]
+  ];
+  const pick = pick_random(cases);
+  return make_question(
+    pick[0],
+    format_prob_answer({ num: pick[1], den: pick[2] }),
+    "Binomial: C(n, k) · pᵏ · (1 − p)ⁿ⁻ᵏ"
+  );
+}
+
+const card_dependent_specs = [
+  ["Deal 2 cards:\nboth Spades", 1, 17, "P(A)·P(B|A) = (13/52)·(12/51)"],
+  ["Deal 2 cards:\nboth Red", 25, 102, "P(A)·P(B|A) = (26/52)·(25/51)"],
+  ["Deal 2 cards:\nboth Aces", 1, 221, "P(A)·P(B|A) = (4/52)·(3/51)"],
+  ["Deal 2 cards:\nboth Face cards", 11, 221, "P(A)·P(B|A) = (12/52)·(11/51)"],
+  ["Deal 2 cards:\nAce, then King", 4, 663, "P(A)·P(B|A) = (4/52)·(4/51)"],
+  ["Deal 2 cards:\nAce, then Face", 4, 221, "P(A)·P(B|A) = (4/52)·(12/51)"],
+  ["Deal 2 cards:\nRed, then Black", 13, 51, "P(A)·P(B|A) = (26/52)·(26/51)"],
+  ["Deal 2 cards:\n1 Red, 1 Black", 26, 51, "2 · P(R₁)·P(B₂|R₁) = 2·(1/2)·(26/51)"],
+  ["Deal 2 cards:\nsame suit", 4, 17, "1st sets suit; P(2nd matches) = 12/51"],
+  ["Deal 2 cards:\nsame rank", 1, 17, "1st sets rank; P(2nd matches) = 3/51"],
+  ["Deal 2 cards:\nsame color", 25, 51, "1st sets color; P(2nd matches) = 25/51"],
+  ["Deal 2 cards:\nSpade, then Heart", 13, 204, "P(A)·P(B|A) = (13/52)·(13/51)"],
+  ["Deal 2 cards:\nno Aces", 188, 221, "P(A)·P(B|A) = (48/52)·(47/51)"]
+];
+
+/**
+ * @returns {math_question}
+ */
+function rule_cards_dependent() {
+  const pick = pick_random(card_dependent_specs);
+  return make_question(
+    pick[0],
+    format_prob_answer({ num: pick[1], den: pick[2] }),
+    pick[3]
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function rule_bag_dependent() {
+  const r = rand_int(2, 6);
+  const b = rand_int(2, 6);
+  const n = r + b;
+  const mode = rand_int(0, 3);
+  let label = "";
+  let ans = { num: 0, den: 1 };
+  let formula = "";
+
+  if (mode === 0) {
+    label = "both R";
+    ans = reduce_frac(r * (r - 1), n * (n - 1));
+    formula = "P(A)·P(B|A) = (" + r + "/" + n + ")·(" + (r - 1) + "/" + (n - 1) + ")";
+  } else if (mode === 1) {
+    label = "both B";
+    ans = reduce_frac(b * (b - 1), n * (n - 1));
+    formula = "P(A)·P(B|A) = (" + b + "/" + n + ")·(" + (b - 1) + "/" + (n - 1) + ")";
+  } else if (mode === 2) {
+    label = "R, then B";
+    ans = reduce_frac(r * b, n * (n - 1));
+    formula = "P(A)·P(B|A) = (" + r + "/" + n + ")·(" + b + "/" + (n - 1) + ")";
+  } else {
+    label = "1 R and 1 B";
+    ans = reduce_frac(2 * r * b, n * (n - 1));
+    formula = "2 · P(R₁)·P(B₂|R₁) = 2·(" + r + "/" + n + ")·(" + b + "/" + (n - 1) + ")";
+  }
+
+  return make_question(
+    "Bag(" + r + "R, " + b + "B), draw 2:\n" + label,
+    format_prob_answer(ans),
+    formula
+  );
+}
+
+const card_union_specs = [
+  ["Deal 1 card:\nSpade or Ace", 4, 13, "P(A)+P(B)−P(A∩B) = (13+4−1)/52"],
+  ["Deal 1 card:\nSpade or Face", 11, 26, "P(A)+P(B)−P(A∩B) = (13+12−3)/52"],
+  ["Deal 1 card:\nRed or Ace", 7, 13, "P(A)+P(B)−P(A∩B) = (26+4−2)/52"],
+  ["Deal 1 card:\nRed or Face", 8, 13, "P(A)+P(B)−P(A∩B) = (26+12−6)/52"],
+  ["Deal 1 card:\nAce or Face", 4, 13, "Disjoint: P(A)+P(B) = (4+12)/52"],
+  ["Deal 1 card:\nSpade or King", 4, 13, "P(A)+P(B)−P(A∩B) = (13+4−1)/52"],
+  ["Deal 1 card:\nBlack or Queen", 7, 13, "P(A)+P(B)−P(A∩B) = (26+4−2)/52"]
+];
+
+/**
+ * @returns {math_question}
+ */
+function rule_union() {
+  if (rand_int(0, 1) === 0) {
+    const pick = pick_random(card_union_specs);
+    return make_question(
+      pick[0],
+      format_prob_answer({ num: pick[1], den: pick[2] }),
+      pick[3]
+    );
+  }
+  const s1 = rand_int(3, 11);
+  let s2 = rand_int(3, 11);
+  while (s2 === s1) {
+    s2 = rand_int(3, 11);
+  }
+  const lo = Math.min(s1, s2);
+  const hi = Math.max(s1, s2);
+  const w1 = 6 - Math.abs(lo - 7);
+  const w2 = 6 - Math.abs(hi - 7);
+  return make_question(
+    "2d6:\nsum is " + lo + " or " + hi,
+    format_prob_answer(reduce_frac(w1 + w2, 36)),
+    "Disjoint: (" + w1 + " + " + w2 + ")/36  [ways(s) = 6 − |s − 7|]"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function rule_total_probability() {
+  const mode = rand_int(0, 2);
+  if (mode === 0) {
+    const f = rand_int(1, 4);
+    const h = rand_int(1, 3);
+    const k = rand_int(1, 3);
+    const p_fair = mul_frac({ num: f, den: f + h }, { num: 1, den: pow_int(2, k) });
+    const p_hh = { num: h, den: f + h };
+    const ans = add_frac(p_fair, p_hh);
+    const coin_word = k === 1 ? "H" : k + "H";
+    return make_question(
+      f + " Fair, " + h + " HH coins\nPick 1: P(" + coin_word + ")?",
+      format_prob_answer(ans),
+      "Total Prob: Σ P(Hᵢ)·P(E | Hᵢ)"
+    );
+  }
+  if (mode === 1) {
+    const die_pairs = [[4, 6], [4, 8], [6, 8], [6, 12], [4, 12]];
+    const dp = pick_random(die_pairs);
+    const c1 = rand_int(1, 3);
+    const c2 = rand_int(1, 3);
+    const target = rand_int(1, dp[0]);
+    const p1 = mul_frac({ num: c1, den: c1 + c2 }, { num: 1, den: dp[0] });
+    const p2 = mul_frac({ num: c2, den: c1 + c2 }, { num: 1, den: dp[1] });
+    const ans = add_frac(p1, p2);
+    return make_question(
+      c1 + " d" + dp[0] + ", " + c2 + " d" + dp[1] + "\nPick 1: P(roll " + target + ")?",
+      format_prob_answer(ans),
+      "Total Prob: Σ P(Hᵢ)·P(E | Hᵢ)"
+    );
+  }
+  let r1 = rand_int(1, 4);
+  const b1 = rand_int(1, 4);
+  let r2 = rand_int(1, 4);
+  const b2 = rand_int(1, 4);
+  while (r1 * (r2 + b2) === r2 * (r1 + b1)) {
+    r1 = rand_int(1, 4);
+    r2 = rand_int(1, 4);
+  }
+  const p1 = { num: r1, den: 2 * (r1 + b1) };
+  const p2 = { num: r2, den: 2 * (r2 + b2) };
+  const ans = add_frac(p1, p2);
+  return make_question(
+    "A(" + r1 + "R," + b1 + "B) or B(" + r2 + "R," + b2 + "B)\nPick 1 bag: P(R)?",
+    format_prob_answer(ans),
+    "Total Prob: ½·P(R|A) + ½·P(R|B)"
+  );
+}
+
+const prob_rule_templates = [
+  rule_complement,
+  rule_independent_compound,
+  rule_cards_dependent,
+  rule_bag_dependent,
+  rule_union,
+  rule_total_probability
+];
+
+/**
+ * @returns {math_question}
+ */
+function generate_prob_rules() {
+  return pick_random(prob_rule_templates)();
+}
+
+/**
+ * @returns {math_question}
+ */
+function bayes_coin_pool() {
+  const f = rand_int(1, 5);
+  const h = rand_int(1, 3);
+  const k = rand_int(1, 4);
+  const flip_text = k === 1 ? "H" : k + "H";
+  const lr = pow_int(2, k);
+  return make_question(
+    f + " Fair, " + h + " HH coins\nPick 1, flip " + flip_text + "\nOdds of HH?",
+    format_odds_answer(h * lr, f),
+    "Prior (" + h + ":" + f + ") × LR (" + lr + ":1)"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function bayes_die_pool() {
+  if (rand_int(0, 1) === 0) {
+    const die_pairs = [[4, 6], [4, 8], [4, 12], [6, 8], [6, 12], [6, 20], [8, 12]];
+    const dp = pick_random(die_pairs);
+    const c1 = rand_int(1, 3);
+    const c2 = rand_int(1, 3);
+    const target = rand_int(1, dp[0]);
+    return make_question(
+      c1 + " d" + dp[0] + ", " + c2 + " d" + dp[1] + "\nPick 1, roll a " + target + "\nOdds of d" + dp[0] + "?",
+      format_odds_answer(c1 * dp[1], c2 * dp[0]),
+      "Prior (" + c1 + ":" + c2 + ") × LR ((1/" + dp[0] + ") : (1/" + dp[1] + "))"
+    );
+  }
+  const double_pairs = [[4, 8], [6, 12]];
+  const dp = pick_random(double_pairs);
+  const c1 = rand_int(1, 3);
+  const c2 = rand_int(1, 3);
+  const k = rand_int(2, 3);
+  const lr = pow_int(2, k);
+  return make_question(
+    c1 + " d" + dp[0] + ", " + c2 + " d" + dp[1] + "\nPick 1, roll " + k + "× (≤ " + dp[0] + ")\nOdds of d" + dp[0] + "?",
+    format_odds_answer(c1 * lr, c2),
+    "Prior (" + c1 + ":" + c2 + ") × LR (" + lr + ":1)"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function bayes_two_bags() {
+  let r1 = rand_int(1, 4);
+  const b1 = rand_int(1, 4);
+  let r2 = rand_int(1, 4);
+  const b2 = rand_int(1, 4);
+  while (r1 * (r2 + b2) === r2 * (r1 + b1)) {
+    r1 = rand_int(1, 4);
+    r2 = rand_int(1, 4);
+  }
+  const priors = [[1, 1], [1, 2], [2, 1], [1, 3], [3, 1], [2, 3], [3, 2]];
+  const pr = pick_random(priors);
+  const n1 = r1 + b1;
+  const n2 = r2 + b2;
+  const prior_line = (pr[0] === 1 && pr[1] === 1)
+    ? "Equal prior, draw R"
+    : "Prior " + pr[0] + ":" + pr[1] + ", draw R";
+  return make_question(
+    "A(" + r1 + "R," + b1 + "B) vs B(" + r2 + "R," + b2 + "B)\n" + prior_line + "\nOdds of A?",
+    format_odds_answer(pr[0] * r1 * n2, pr[1] * r2 * n1),
+    "Prior (" + pr[0] + ":" + pr[1] + ") × LR ((" + r1 + "/" + n1 + ") : (" + r2 + "/" + n2 + "))"
+  );
+}
+
+const prob_bayes_templates = [
+  bayes_coin_pool,
+  bayes_die_pool,
+  bayes_two_bags
+];
+
+/**
+ * @returns {math_question}
+ */
+function generate_prob_bayes_odds() {
+  return pick_random(prob_bayes_templates)();
+}
+
+/**
+ * @returns {math_question}
+ */
+function ev_d6_bet() {
+  if (rand_int(0, 1) === 0) {
+    const specs = [["6", 1], ["≥ 5", 2], ["even", 3], ["≥ 3", 4]];
+    const pick = pick_random(specs);
+    const w = rand_int(2, 15);
+    const l = rand_int(1, 6);
+    const ev = reduce_frac(pick[1] * w - (6 - pick[1]) * l, 6);
+    return make_question(
+      "d6 bet:\n" + pick[0] + " → +" + w + ", else → -" + l + "\nEV?",
+      format_ev_answer(ev),
+      "EV = Σ pᵢ·xᵢ = (" + pick[1] + "·" + w + " − " + (6 - pick[1]) + "·" + l + ") / 6"
+    );
+  }
+  const w1 = rand_int(6, 18);
+  const w2 = rand_int(1, 6);
+  const l = rand_int(2, 8);
+  const ev = reduce_frac(w1 + 2 * w2 - 3 * l, 6);
+  return make_question(
+    "d6 bet:\n6 → +" + w1 + ", 4–5 → +" + w2 + ", else → -" + l + "\nEV?",
+    format_ev_answer(ev),
+    "EV = (1·" + w1 + " + 2·" + w2 + " − 3·" + l + ") / 6"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function ev_coin_bet() {
+  const mode = rand_int(0, 2);
+  if (mode === 0) {
+    const w = rand_int(3, 15);
+    const l = rand_int(1, 5);
+    const ev = reduce_frac(w - 3 * l, 4);
+    return make_question(
+      "2 coins bet:\n2H → +" + w + ", else → -" + l + "\nEV?",
+      format_ev_answer(ev),
+      "EV = (1·" + w + " − 3·" + l + ") / 4"
+    );
+  }
+  if (mode === 1) {
+    const w1 = rand_int(4, 12);
+    const w2 = rand_int(1, 4);
+    const l = rand_int(3, 10);
+    const ev = reduce_frac(w1 + 2 * w2 - l, 4);
+    return make_question(
+      "2 coins bet:\n2H → +" + w1 + ", 1H → +" + w2 + ", 2T → -" + l + "\nEV?",
+      format_ev_answer(ev),
+      "EV = (1·" + w1 + " + 2·" + w2 + " − 1·" + l + ") / 4"
+    );
+  }
+  const w = rand_int(5, 24);
+  const l = rand_int(1, 4);
+  const ev = reduce_frac(w - 7 * l, 8);
+  return make_question(
+    "3 coins bet:\n3H → +" + w + ", else → -" + l + "\nEV?",
+    format_ev_answer(ev),
+    "EV = (1·" + w + " − 7·" + l + ") / 8"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function ev_card_bet() {
+  const mode = rand_int(0, 3);
+  if (mode === 0) {
+    const w = rand_int(8, 26);
+    const l = rand_int(1, 3);
+    const ev = reduce_frac(w - 12 * l, 13);
+    return make_question(
+      "Deal 1 card:\nAce → +" + w + ", else → -" + l + "\nEV?",
+      format_ev_answer(ev),
+      "EV = (1·" + w + " − 12·" + l + ") / 13"
+    );
+  }
+  if (mode === 1) {
+    const w = rand_int(3, 12);
+    const l = rand_int(1, 4);
+    const ev = reduce_frac(3 * w - 10 * l, 13);
+    return make_question(
+      "Deal 1 card:\nFace → +" + w + ", else → -" + l + "\nEV?",
+      format_ev_answer(ev),
+      "EV = (3·" + w + " − 10·" + l + ") / 13"
+    );
+  }
+  if (mode === 2) {
+    const w = rand_int(3, 14);
+    const l = rand_int(1, 5);
+    const ev = reduce_frac(w - 3 * l, 4);
+    return make_question(
+      "Deal 1 card:\nSpade → +" + w + ", else → -" + l + "\nEV?",
+      format_ev_answer(ev),
+      "EV = (1·" + w + " − 3·" + l + ") / 4"
+    );
+  }
+  const w1 = rand_int(10, 24);
+  const w2 = rand_int(2, 8);
+  const l = rand_int(1, 4);
+  const ev = reduce_frac(w1 + 3 * w2 - 9 * l, 13);
+  return make_question(
+    "Deal 1 card:\nAce → +" + w1 + ", Face → +" + w2 + ", else → -" + l + "\nEV?",
+    format_ev_answer(ev),
+    "EV = (1·" + w1 + " + 3·" + w2 + " − 9·" + l + ") / 13"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function ev_breakeven() {
+  const w = rand_int(2, 15);
+  let l = rand_int(1, 10);
+  while (l === w) {
+    l = rand_int(1, 10);
+  }
+  return make_question(
+    "Bet: win +" + w + ", lose -" + l + "\nBreak-even P(win)?",
+    format_prob_answer(reduce_frac(l, w + l)),
+    "p·W − (1−p)·L = 0  ⇒  p = L / (W + L)"
+  );
+}
+
+const prob_ev_templates = [
+  ev_d6_bet,
+  ev_coin_bet,
+  ev_card_bet,
+  ev_breakeven
+];
+
+/**
+ * @returns {math_question}
+ */
+function generate_prob_ev() {
+  return pick_random(prob_ev_templates)();
+}
+
+/* ============================================================================
+ * 3. Fermi Estimation Generators
+ * ========================================================================== */
+
+/**
+ * @returns {math_question}
+ */
+function exp_powers_of_two() {
+  let n = rand_int(12, 36);
+  while (n % 10 === 0) {
+    n = rand_int(12, 36);
+  }
+  const q = Math.floor(n / 10);
+  const r = n % 10;
+  const approx = pow_int(2, r) * Math.pow(1000, q);
+  const exact = Math.pow(2, n);
+  return make_question(
+    "2^" + n + " ≈ ?",
+    "≈ " + format_magnitude(approx) + "  (exact " + format_magnitude(exact) + ")",
+    "2^(10q + r) ≈ 2^r × 10^(3q)  [2^10 ≈ 10^3]"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function exp_base10_logs() {
+  const mantissas = [[2, 0.30], [3, 0.48], [4, 0.60], [5, 0.70], [6, 0.78], [8, 0.90]];
+  const m = pick_random(mantissas);
+  const k = rand_int(2, 7);
+  const n = m[0] * pow_int(10, k);
+  const approx = k + m[1];
+  return make_question(
+    "log10(" + format_commas(n) + ") ≈ ?",
+    "≈ " + approx.toFixed(2),
+    "log10(m·10^k) = k + log10(m)  [log2≈0.30, log3≈0.48, log5≈0.70]"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function exp_rule_of_72() {
+  if (rand_int(0, 1) === 0) {
+    const rates = [2, 3, 4, 6, 8, 9, 10, 12, 15, 16, 18, 24];
+    const r = pick_random(rates);
+    const shortcut = format_clean_double(72 / r, 2);
+    const exact = Math.log(2) / Math.log(1 + r / 100);
+    return make_question(
+      "Growth " + r + "%/yr:\ndoubling time?",
+      "≈ " + shortcut + " yr  (exact " + exact.toFixed(1) + " yr)",
+      "Rule of 72: t_double ≈ 72 / r%"
+    );
+  }
+  const r = rand_int(2, 5);
+  const n = rand_int(4, 10);
+  const rf = r / 100;
+  const linear = 1 + n * rf;
+  const second_order = linear + ((n * (n - 1)) / 2) * rf * rf;
+  const exact = Math.pow(1 + rf, n);
+  const r_pad = r < 10 ? "0" + r : String(r);
+  return make_question(
+    "(1." + r_pad + ")^" + n + " ≈ ?",
+    "≈ " + second_order.toFixed(2) + "  (exact " + exact.toFixed(3) + ")",
+    "(1 + r)^n ≈ 1 + nr + n(n−1)r²/2"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function exp_search_bounds() {
+  if (rand_int(0, 1) === 0) {
+    const k = rand_int(6, 14);
+    const lo = pow_int(2, k - 1) + 5;
+    const hi = pow_int(2, k) - 5;
+    const raw = rand_int(lo, hi);
+    const step = raw >= 1000 ? 50 : 10;
+    const n = Math.max(lo, Math.min(hi, Math.floor(raw / step) * step));
+    return make_question(
+      "Bits for " + format_commas(n) + " states:\nceil(log2(" + format_commas(n) + "))?",
+      String(k),
+      "Smallest k with 2^k ≥ N  (2^" + k + " = " + format_commas(pow_int(2, k)) + ")"
+    );
+  }
+  const k = rand_int(2, 5);
+  const lo = pow_int(3, k - 1) + 1;
+  const hi = pow_int(3, k);
+  const n = rand_int(lo, hi);
+  return make_question(
+    "Balance scale (1 heavy coin\nin " + n + "): min weighings?",
+    String(k),
+    "ceil(log3 N): smallest k with 3^k ≥ N  (3^" + k + " = " + hi + ")"
+  );
+}
+
+const fermi_exp_log_templates = [
+  exp_powers_of_two,
+  exp_base10_logs,
+  exp_rule_of_72,
+  exp_search_bounds
+];
+
+/**
+ * @returns {math_question}
+ */
+function generate_fermi_exp_log() {
+  return pick_random(fermi_exp_log_templates)();
+}
+
+/**
+ * @returns {math_question}
+ */
+function pct_recovery_asymmetry() {
+  if (rand_int(0, 1) === 0) {
+    const p = pick_random([10, 15, 20, 25, 30, 40, 50, 60, 75, 80]);
+    const f = reduce_frac(p, 100 - p);
+    const pct = (p / (100 - p)) * 100;
+    const ans = (100 * p) % (100 - p) === 0
+      ? "+" + ((100 * p) / (100 - p)) + "%"
+      : "+" + pct.toFixed(1) + "%  (+" + f.num + "/" + f.den + ")";
+    return make_question(
+      "Down " + p + "%, then +?%\nto break even?",
+      ans,
+      "Recovery gain = p / (1 − p)"
+    );
+  }
+  const p = pick_random([10, 20, 25, 30, 40, 50, 60, 100]);
+  const f = reduce_frac(p, 100 + p);
+  const pct = (p / (100 + p)) * 100;
+  const ans = (100 * p) % (100 + p) === 0
+    ? "−" + ((100 * p) / (100 + p)) + "%"
+    : "−" + pct.toFixed(1) + "%  (−" + f.num + "/" + f.den + ")";
+  return make_question(
+    "Up " + p + "%, then −?%\nto break even?",
+    ans,
+    "Offsetting drop = p / (1 + p)"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function pct_compound_shocks() {
+  if (rand_int(0, 1) === 0) {
+    const p = pick_random([10, 15, 20, 25, 30, 40, 50]);
+    const drag = (p * p) / 100;
+    return make_question(
+      "+" + p + "%, then −" + p + "%:\nnet % change?",
+      "−" + format_clean_double(drag, 2) + "%",
+      "(1 + p)(1 − p) − 1 = −p²"
+    );
+  }
+  const vals = [10, 20, 25, 30, 40, 50];
+  const a = pick_random(vals);
+  let b = pick_random(vals);
+  while (b === a) {
+    b = pick_random(vals);
+  }
+  const s1 = rand_int(0, 1) === 0 ? 1 : -1;
+  const s2 = rand_int(0, 1) === 0 ? 1 : -1;
+  const da = (s1 * a) / 100;
+  const db = (s2 * b) / 100;
+  const net = ((1 + da) * (1 + db) - 1) * 100;
+  const la = s1 > 0 ? "+" + a + "%" : "−" + a + "%";
+  const lb = s2 > 0 ? "+" + b + "%" : "−" + b + "%";
+  const net_str = net > 1e-9
+    ? "+" + format_clean_double(net, 2) + "%"
+    : (net < -1e-9 ? "−" + format_clean_double(Math.abs(net), 2) + "%" : "0%");
+  return make_question(
+    la + ", then " + lb + ":\nnet % change?",
+    net_str,
+    "(1 + a)(1 + b) − 1 = a + b + ab"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function pct_power_scaling() {
+  const mode = rand_int(0, 2);
+  const d = pick_random([3, 4, 5, 6, 8, 10, 12, 15, 20]);
+  const sign = rand_int(0, 1) === 0 ? 1 : -1;
+  const s_char = sign > 0 ? "+" : "−";
+  const delta = (sign * d) / 100;
+
+  if (mode === 0) {
+    const lin = 2 * sign * d;
+    const exact = ((1 + delta) * (1 + delta) - 1) * 100;
+    const ex_str = exact >= 0
+      ? "+" + format_clean_double(exact, 2) + "%"
+      : "−" + format_clean_double(Math.abs(exact), 2) + "%";
+    const lin_str = lin >= 0 ? "+" + lin + "%" : "−" + Math.abs(lin) + "%";
+    const label = rand_int(0, 1) === 0
+      ? "Radius " + s_char + d + "% →\nArea % change?"
+      : "Speed " + s_char + d + "% →\nKinetic energy % change?";
+    return make_question(
+      label,
+      ex_str + "  (linear ≈ " + lin_str + ")",
+      "(1 + δ)² − 1 = 2δ + δ²"
+    );
+  }
+  if (mode === 1) {
+    const lin = 3 * sign * d;
+    const exact = (Math.pow(1 + delta, 3) - 1) * 100;
+    const ex_str = exact >= 0
+      ? "+" + format_clean_double(exact, 1) + "%"
+      : "−" + format_clean_double(Math.abs(exact), 1) + "%";
+    const lin_str = lin >= 0 ? "+" + lin + "%" : "−" + Math.abs(lin) + "%";
+    return make_question(
+      "Length " + s_char + d + "% →\nVolume % change?",
+      "≈ " + lin_str + "  (exact " + ex_str + ")",
+      "(1 + δ)³ − 1 ≈ 3δ + 3δ²"
+    );
+  }
+  const f = pick_random([["1.5×", 3, 2], ["2×", 2, 1], ["2.5×", 5, 2], ["3×", 3, 1], ["4×", 4, 1]]);
+  const is_vol = rand_int(0, 1) === 0;
+  const p = is_vol ? 3 : 2;
+  const res = reduce_frac(pow_int(f[1], p), pow_int(f[2], p));
+  const val = res.num / res.den;
+  const ans_str = res.den === 1
+    ? res.num + "×"
+    : format_clean_double(val, 3) + "× (" + res.num + "/" + res.den + ")";
+  return make_question(
+    "Length " + f[0] + " →\n" + (is_vol ? "Volume" : "Area") + " multiplier?",
+    ans_str,
+    is_vol ? "Volume ∝ L³" : "Area ∝ L²"
+  );
+}
+
+const fermi_pct_scaling_templates = [
+  pct_recovery_asymmetry,
+  pct_compound_shocks,
+  pct_power_scaling
+];
+
+/**
+ * @returns {math_question}
+ */
+function generate_fermi_pct_scaling() {
+  return pick_random(fermi_pct_scaling_templates)();
+}
+
+/**
+ * @returns {math_question}
+ */
+function comb_binomial() {
+  const n = rand_int(6, 12);
+  const k = rand_int(2, Math.min(4, Math.floor(n / 2)));
+  return make_question(
+    "C(" + n + ", " + k + ")",
+    String(binom_int(n, k)),
+    "C(n, k) = n! / (k!(n − k)!)"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function comb_pairs() {
+  const n = rand_int(8, 30);
+  return make_question(
+    "Unique pairs among\nN = " + n + " items?",
+    String((n * (n - 1)) / 2),
+    "C(N, 2) = N(N − 1) / 2"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function comb_permutations() {
+  const n = rand_int(5, 10);
+  const k = rand_int(2, 3);
+  let res = 1;
+  for (let i = 0; i < k; i++) {
+    res *= (n - i);
+  }
+  return make_question(
+    "Ordered picks P(" + n + ", " + k + ")",
+    String(res),
+    "P(n, k) = n! / (n − k)!"
+  );
+}
+
+/**
+ * @param {number} n
+ * @returns {number}
+ */
+function exact_birthday_50(n) {
+  let p_no_collision = 1.0;
+  let k = 0;
+  while (p_no_collision > 0.5) {
+    k += 1;
+    p_no_collision *= (n - k + 1) / n;
+  }
+  return k;
+}
+
+/**
+ * @returns {math_question}
+ */
+function comb_birthday_collision() {
+  const roots = [10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 200, 300, 500, 1000];
+  let n = 365;
+  let approx = 23;
+  if (rand_int(0, 9) !== 0) {
+    const s = pick_random(roots);
+    n = s * s;
+    approx = Math.round(1.2 * s);
+  }
+  const exact = exact_birthday_50(n);
+  return make_question(
+    "50% collision threshold\nin N = " + format_commas(n) + "?",
+    "≈ " + format_commas(approx) + "  (exact " + format_commas(exact) + ")",
+    "k_50% ≈ 1.2 · √N  (√(2·ln 2 · N) ≈ 1.18√N)"
+  );
+}
+
+const fermi_combinatorics_templates = [
+  comb_binomial,
+  comb_pairs,
+  comb_permutations,
+  comb_birthday_collision
+];
+
+/**
+ * @returns {math_question}
+ */
+function generate_fermi_combinatorics() {
+  return pick_random(fermi_combinatorics_templates)();
+}
+
+/** @type {[number, number][]} */
+const harmonic_speed_pairs = (function () {
+  const speeds = [20, 30, 40, 45, 50, 60, 75, 80, 90, 100, 120];
+  const out = [];
+  for (let i = 0; i < speeds.length; i++) {
+    for (let j = 0; j < speeds.length; j++) {
+      const a = speeds[i];
+      const b = speeds[j];
+      if (a === b) {
+        continue;
+      }
+      if (reduce_frac(2 * a * b, a + b).den <= 6) {
+        out.push([a, b]);
+      }
+    }
+  }
+  return out;
+})();
+
+/**
+ * @returns {math_question}
+ */
+function rate_harmonic_speed() {
+  const pair = pick_random(harmonic_speed_pairs);
+  const ans = reduce_frac(2 * pair[0] * pair[1], pair[0] + pair[1]);
+  return make_question(
+    "Out at " + pair[0] + ", back at " + pair[1] + ":\navg speed?",
+    format_frac_or_int(ans),
+    "Harmonic mean = 2·v₁·v₂ / (v₁ + v₂)"
+  );
+}
+
+/** @type {[number, number][]} */
+const parallel_work_pairs = (function () {
+  const times = [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30];
+  const out = [];
+  for (let i = 0; i < times.length; i++) {
+    for (let j = i + 1; j < times.length; j++) {
+      const a = times[i];
+      const b = times[j];
+      if (reduce_frac(a * b, a + b).den <= 6) {
+        out.push([a, b]);
+      }
+    }
+  }
+  return out;
+})();
+
+/**
+ * @returns {math_question}
+ */
+function rate_parallel_work() {
+  const pair = pick_random(parallel_work_pairs);
+  const ans = reduce_frac(pair[0] * pair[1], pair[0] + pair[1]);
+  return make_question(
+    "A takes " + pair[0] + "h, B takes " + pair[1] + "h.\nTogether?",
+    format_frac_or_int(ans) + " h",
+    "1/T = 1/t₁ + 1/t₂  ⇒  T = (t₁·t₂) / (t₁ + t₂)"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function rate_littles_law() {
+  const w_min = pick_random([6, 10, 12, 15, 20, 30, 40, 45]);
+  const mult = rand_int(1, 8);
+  const g = gcd_int(w_min, 60);
+  // Pick throughput lambda (/hr) so L = lambda * w_min / 60 is an exact integer.
+  const lambda = (60 / g) * mult;
+  const l_items = (lambda * w_min) / 60;
+  const mode = rand_int(0, 2);
+
+  if (mode === 0) {
+    return make_question(
+      l_items + " in system,\navg stay " + w_min + " min.\nThroughput (/hr)?",
+      lambda + "/hr",
+      "Little's Law: L = λ·W  ⇒  λ = L / (W_min / 60)"
+    );
+  }
+  if (mode === 1) {
+    return make_question(
+      lambda + " arrivals/hr,\navg stay " + w_min + " min.\nAvg items in system?",
+      String(l_items),
+      "Little's Law: L = λ · (W_min / 60)"
+    );
+  }
+  return make_question(
+    l_items + " in queue,\nserved at " + lambda + "/hr.\nAvg wait (min)?",
+    w_min + " min",
+    "Little's Law: W = (L / λ) × 60 min"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function rate_queue_utilization() {
+  const rho = pick_random([50, 60, 75, 80, 85, 90, 95, 96, 98]);
+  const ans = reduce_frac(rho, 100 - rho);
+  return make_question(
+    "Server " + rho + "% busy (M/M/1):\navg items in system?",
+    format_frac_or_int(ans),
+    "M/M/1: L = ρ / (1 − ρ)"
+  );
+}
+
+const fermi_rates_flows_templates = [
+  rate_harmonic_speed,
+  rate_parallel_work,
+  rate_littles_law,
+  rate_queue_utilization
+];
+
+/**
+ * @returns {math_question}
+ */
+function generate_fermi_rates_flows() {
+  return pick_random(fermi_rates_flows_templates)();
+}
+
+/* ============================================================================
+ * 4. Units & Classical Physics Generators
+ * ========================================================================== */
+
+/**
+ * @returns {math_question}
+ */
+function phys_unit_bridges() {
+  const mode = rand_int(0, 3);
+
+  if (mode === 0) {
+    const sub = rand_int(0, 2);
+    if (sub === 0) {
+      const v = pick_random([0.05, 0.2, 0.4, 0.75, 1.5, 2.5, 4.0, 12.0]);
+      const liters = Math.round(v * 1000);
+      return make_question(
+        format_clean_double(v, 2) + " m³ → Liters?",
+        format_commas(liters) + " L",
+        "1 m³ = (10 dm)³ = 1,000 L = 10⁶ cm³"
+      );
+    }
+    if (sub === 1) {
+      const a = pick_random([0.25, 0.5, 2.0, 3.5, 12.0, 25.0]);
+      const m2 = Math.round(a * 1e6);
+      return make_question(
+        format_clean_double(a, 2) + " km² → m²?",
+        format_commas(m2) + " m²  (" + format_magnitude(m2) + " m²)",
+        "1 km² = (10³ m)² = 10⁶ m²"
+      );
+    }
+    const d = pick_random([5, 10, 15, 20, 25, 50]);
+    const a = pick_random([1, 2, 4, 5, 10]);
+    const vol_m3 = d * a * 1000;
+    return make_question(
+      d + " mm rain on " + a + " km²:\nwater volume (m³)?",
+      format_commas(vol_m3) + " m³",
+      "1 mm = 10⁻³ m, 1 km² = 10⁶ m²  ⇒  1 mm·km² = 1,000 m³"
+    );
+  }
+
+  if (mode === 1) {
+    const sub = rand_int(0, 2);
+    if (sub === 0) {
+      const v_ms = pick_random([5, 10, 15, 20, 25, 30, 35, 40, 50]);
+      const v_kmh = Math.round(v_ms * 3.6);
+      return make_question(
+        v_kmh + " km/h → m/s?",
+        v_ms + " m/s",
+        "m/s = (km/h) ÷ 3.6  [1,000 m / 3,600 s]"
+      );
+    }
+    if (sub === 1) {
+      const v_ms = pick_random([5, 8, 10, 12, 15, 20, 25, 30, 40]);
+      return make_question(
+        v_ms + " m/s → km/h?",
+        format_clean_double(v_ms * 3.6, 2) + " km/h",
+        "km/h = (m/s) × 3.6"
+      );
+    }
+    if (rand_int(0, 1) === 0) {
+      const d = pick_random([1, 2, 5, 10]);
+      const exact = d * 86400;
+      return make_question(
+        d + " " + (d === 1 ? "day" : "days") + " → seconds?",
+        format_commas(exact) + " s  (≈ " + format_magnitude(exact) + " s)",
+        "1 day = 24 × 3,600 = 86,400 s"
+      );
+    }
+    const y = pick_random([1, 2, 3, 5, 10]);
+    return make_question(
+      y + " " + (y === 1 ? "year" : "years") + " → seconds?",
+      "≈ " + format_magnitude(y * 3.15e7) + " s",
+      "1 yr ≈ π × 10⁷ s ≈ 3.15 × 10⁷ s"
+    );
+  }
+
+  if (mode === 2) {
+    const sub = rand_int(0, 2);
+    if (sub === 0) {
+      const kwh = pick_random([1, 2, 5, 10, 15, 20, 25, 50, 100]);
+      return make_question(
+        kwh + " kWh → MJ?",
+        format_clean_double(kwh * 3.6, 2) + " MJ",
+        "1 kWh = 10³ W × 3,600 s = 3.6 MJ"
+      );
+    }
+    if (sub === 1) {
+      const kwh = pick_random([2, 5, 10, 15, 20, 30]);
+      return make_question(
+        format_clean_double(kwh * 3.6, 2) + " MJ → kWh?",
+        kwh + " kWh",
+        "1 kWh = 3.6 MJ  ⇒  kWh = MJ ÷ 3.6"
+      );
+    }
+    const kc = pick_random([50, 100, 200, 250, 500, 1000, 2000]);
+    const approx_kj = kc * 4.2;
+    const exact_kj = kc * 4.184;
+    const ans = approx_kj >= 1000
+      ? "≈ " + format_clean_double(approx_kj / 1000, 2) + " MJ  (exact " + format_clean_double(exact_kj / 1000, 2) + " MJ)"
+      : "≈ " + format_clean_double(approx_kj, 1) + " kJ  (exact " + format_clean_double(exact_kj, 1) + " kJ)";
+    return make_question(
+      format_commas(kc) + " kcal → kJ / MJ?",
+      ans,
+      "1 kcal ≈ 4.2 kJ  (exact 4.184 kJ)"
+    );
+  }
+
+  const sub = rand_int(0, 3);
+  if (sub === 0) {
+    const mph = pick_random([20, 30, 40, 50, 60, 70, 80, 100]);
+    return make_question(
+      mph + " mph → m/s?",
+      "≈ " + format_clean_double(mph * 0.45, 1) + " m/s  (exact " + (mph * 0.44704).toFixed(1) + ")",
+      "1 mph ≈ 0.45 m/s  (÷ 2.24; exact 0.447)"
+    );
+  }
+  if (sub === 1) {
+    const mi = pick_random([5, 10, 15, 20, 25, 30, 50, 60, 100]);
+    return make_question(
+      mi + " miles → km?",
+      "≈ " + format_clean_double(mi * 1.6, 1) + " km  (exact " + (mi * 1.60934).toFixed(1) + ")",
+      "1 mi ≈ 1.6 km  (× 8/5; exact 1.609)"
+    );
+  }
+  if (sub === 2) {
+    const kg = pick_random([5, 10, 20, 30, 50, 70, 80, 100]);
+    return make_question(
+      kg + " kg → lb?",
+      "≈ " + format_clean_double(kg * 2.2, 2) + " lb",
+      "1 kg ≈ 2.2 lb  (exact 2.205)"
+    );
+  }
+  const ft = pick_random([10, 20, 30, 50, 100, 300, 1000, 30000]);
+  return make_question(
+    format_commas(ft) + " ft → meters?",
+    "≈ " + format_commas(Math.round(ft * 0.3)) + " m  (exact " + format_clean_double(ft * 0.3048, 1) + " m)",
+    "1 ft ≈ 0.30 m  (exact 0.3048 m, ÷ 3.28)"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function phys_kinetic_potential() {
+  const mode = rand_int(0, 2);
+  if (mode === 0) {
+    const m = pick_random([80, 100, 500, 1000, 1200, 1500, 2000, 10000]);
+    const v_ms = pick_random([5, 10, 15, 20, 25, 30, 40]);
+    const v_kmh = Math.round(v_ms * 3.6);
+    const ke_j = 0.5 * m * v_ms * v_ms;
+    return make_question(
+      format_commas(m) + " kg at " + v_kmh + " km/h:\nkinetic energy?",
+      format_energy_joules(ke_j),
+      "KE = ½·m·v²,  v = " + v_kmh + "/3.6 = " + v_ms + " m/s"
+    );
+  }
+  if (mode === 1) {
+    const m = pick_random([5, 10, 20, 50, 70, 80, 100, 500, 1000]);
+    const h = pick_random([5, 10, 15, 20, 50, 100, 200]);
+    return make_question(
+      "Lift " + format_commas(m) + " kg by " + h + " m:\ngravitational PE?",
+      "≈ " + format_energy_joules(m * 10 * h) + "  (exact " + format_energy_joules(m * h * 9.81) + ")",
+      "PE = m·g·h  [g ≈ 10 m/s²]"
+    );
+  }
+  const v_ms = pick_random([10, 20, 30, 40, 50]);
+  const h = (v_ms * v_ms) / 20;
+  const v_kmh = Math.round(v_ms * 3.6);
+  if (rand_int(0, 1) === 0) {
+    const ask_kmh = rand_int(0, 1) === 0;
+    return make_question(
+      "Drop from " + h + " m (no drag):\nimpact speed (" + (ask_kmh ? "km/h" : "m/s") + ")?",
+      ask_kmh ? "≈ " + v_kmh + " km/h  (" + v_ms + " m/s)" : "≈ " + v_ms + " m/s",
+      "v = √(2·g·h)  [g ≈ 10 m/s²" + (ask_kmh ? ", ×3.6 for km/h" : "") + "]"
+    );
+  }
+  return make_question(
+    "Launched up at " + v_kmh + " km/h:\nmax height (m)?",
+    "≈ " + h + " m",
+    "h = v² / (2g),  v = " + v_kmh + "/3.6 = " + v_ms + " m/s, g ≈ 10"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function phys_power_mechanics() {
+  const mode = rand_int(0, 2);
+  if (mode === 0) {
+    const f = pick_random([200, 400, 500, 600, 800, 1000, 1500, 2000]);
+    const v_ms = pick_random([10, 15, 20, 25, 30, 40]);
+    const v_kmh = Math.round(v_ms * 3.6);
+    return make_question(
+      "Drag " + format_commas(f) + " N at " + v_kmh + " km/h:\npower required (kW)?",
+      format_clean_double((f * v_ms) / 1000, 2) + " kW",
+      "P = F · v,  v = " + v_kmh + "/3.6 = " + v_ms + " m/s"
+    );
+  }
+  if (mode === 1) {
+    const c = pick_random([
+      [60, 10, 15], [70, 15, 30], [75, 12, 20],
+      [80, 15, 20], [80, 30, 60], [90, 10, 15], [100, 20, 25]
+    ]);
+    return make_question(
+      c[0] + " kg climbs " + c[1] + " m in " + c[2] + " s:\navg mechanical power?",
+      "≈ " + ((c[0] * 10 * c[1]) / c[2]) + " W",
+      "P = m·g·h / t  [g ≈ 10 m/s²]"
+    );
+  }
+  const m = pick_random([1000, 1200, 1500, 2000]);
+  const v_ms = pick_random([15, 20, 25, 30]);
+  const dt = pick_random([2, 3, 4, 5]);
+  const v_kmh = Math.round(v_ms * 3.6);
+  return make_question(
+    format_commas(m) + " kg stops from " + v_kmh + " km/h\nin " + dt + " s: avg force (kN)?",
+    format_clean_double((m * v_ms) / dt / 1000, 2) + " kN",
+    "F = m·Δv / Δt,  Δv = " + v_kmh + "/3.6 = " + v_ms + " m/s"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function phys_density_pressure() {
+  const mode = rand_int(0, 2);
+  if (mode === 0) {
+    if (rand_int(0, 2) === 0) {
+      const v = pick_random([0.25, 0.5, 1.2, 2.5, 4.0, 10.0]);
+      return make_question(
+        "Water volume " + format_clean_double(v, 2) + " m³:\nmass (kg)?",
+        format_commas(Math.round(v * 1000)) + " kg",
+        "m = ρ·V  [ρ_water = 1,000 kg/m³ = 1 kg/L]"
+      );
+    }
+    const rho = pick_random([0.8, 0.9, 2.5, 2.7, 7.8, 8.0, 19.3]);
+    if (rand_int(0, 1) === 0) {
+      const l = pick_random([2, 4, 5, 10, 20, 50]);
+      return make_question(
+        "ρ = " + format_clean_double(rho, 2) + " g/cm³, V = " + l + " L:\nmass (kg)?",
+        format_clean_double(rho * l, 2) + " kg",
+        "m = ρ·V  [1 g/cm³ = 1 kg/L]"
+      );
+    }
+    const v = pick_random([0.2, 0.5, 1.0, 2.0, 3.0]);
+    return make_question(
+      "ρ = " + format_clean_double(rho, 2) + " g/cm³, V = " + format_clean_double(v, 2) + " m³:\nmass (kg)?",
+      format_commas(Math.round(rho * v * 1000)) + " kg",
+      "m = ρ·V  [1 g/cm³ = 1,000 kg/m³ = 1 t/m³]"
+    );
+  }
+  if (mode === 1) {
+    const h = pick_random([5, 10, 15, 20, 30, 40, 50, 80, 100, 200]);
+    if (rand_int(0, 1) === 0) {
+      return make_question(
+        "Water depth " + h + " m:\ngauge pressure (kPa)?",
+        "≈ " + format_commas(10 * h) + " kPa",
+        "ΔP = ρ·g·h  [ρ_water=1000, g≈10 ⇒ +10 kPa/m]"
+      );
+    }
+    return make_question(
+      "Ocean depth " + h + " m:\ntotal pressure (atm)?",
+      "≈ " + format_clean_double(1 + h / 10, 2) + " atm",
+      "P = P₀ + ρgh ≈ 1 + (h / 10 m) atm  [1 atm ≈ 100 kPa]"
+    );
+  }
+  const m = pick_random([50, 60, 75, 80, 100, 120]);
+  const a = pick_random([10, 20, 25, 40, 50, 100, 200]);
+  return make_question(
+    m + " kg load on " + a + " cm²:\npressure (kPa)?",
+    "≈ " + format_clean_double((100 * m) / a, 2) + " kPa",
+    "P = m·g / A  [g ≈ 10, 1 cm² = 10⁻⁴ m²]"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function phys_thermal() {
+  if (rand_int(0, 1) === 0) {
+    const l = pick_random([0.5, 1.0, 1.5, 2.0, 5.0, 10.0, 50.0]);
+    const dt = pick_random([10, 20, 25, 40, 50, 60, 80]);
+    return make_question(
+      "Heat " + format_clean_double(l, 2) + " L water by +" + dt + " °C:\nenergy required?",
+      "≈ " + format_energy_joules(l * 4200 * dt),
+      "Q = m·c·ΔT  [1 L = 1 kg, c_water ≈ 4.2 kJ/(kg·K)]"
+    );
+  }
+  const c = pick_random([
+    [0.5, 80, 2.0], [1.0, 50, 2.0], [1.0, 60, 3.0], [1.0, 80, 2.0],
+    [1.5, 60, 2.1], [1.5, 80, 2.0], [2.0, 50, 2.0], [2.0, 75, 3.0]
+  ]);
+  const sec = Math.round((c[0] * 4.2 * c[1]) / c[2]);
+  return make_question(
+    "Heat " + format_clean_double(c[0], 2) + " L water by +" + c[1] + " °C\nat " + format_clean_double(c[2], 2) + " kW: time (s)?",
+    "≈ " + sec + " s",
+    "t = m·c·ΔT / P  [c_water ≈ 4.2 kJ/(kg·K), 1 kW = 1 kJ/s]"
+  );
+}
+
+/**
+ * @returns {math_question}
+ */
+function phys_elec_waves() {
+  const mode = rand_int(0, 2);
+  if (mode === 0) {
+    if (rand_int(0, 1) === 0) {
+      const v = pick_random([5, 12, 24, 120, 230, 240, 400]);
+      const a = pick_random([2, 5, 8, 10, 12, 15, 20]);
+      const p = v * a;
+      const ans = p >= 1000 ? format_clean_double(p / 1000, 2) + " kW" : p + " W";
+      return make_question(v + " V at " + a + " A:\nelectrical power?", ans, "P = V · I");
+    }
+    const v = pick_random([5, 12, 24, 48]);
+    const ah = pick_random([2, 5, 10, 20, 50, 100]);
+    const wh = v * ah;
+    return make_question(
+      "Battery: " + v + " V, " + ah + " Ah.\nStored energy (J)?",
+      format_energy_joules(wh * 3600) + "  (" + format_commas(wh) + " Wh)",
+      "E = V · Q_Ah (Wh),  1 Wh = 3.6 kJ"
+    );
+  }
+  if (mode === 1) {
+    const pick = pick_random([
+      ["100 MHz FM radio", "3 m"],
+      ["300 MHz UHF", "1 m"],
+      ["600 MHz cellular", "0.5 m (50 cm)"],
+      ["1.5 GHz GPS", "0.2 m (20 cm)"],
+      ["2.4 GHz Wi-Fi", "0.125 m (12.5 cm)"],
+      ["5 GHz Wi-Fi", "0.06 m (6 cm)"],
+      ["60 GHz radar", "5 mm"],
+      ["500 THz green light", "600 nm"]
+    ]);
+    return make_question(
+      pick[0] + ":\nwavelength λ?",
+      "≈ " + pick[1],
+      "λ = c / f  [c ≈ 3 × 10⁸ m/s]"
+    );
+  }
+  if (rand_int(0, 1) === 0) {
+    const f = pick_random([68, 85, 170, 340, 680, 1000, 1700, 3400]);
+    const lam_m = 340 / f;
+    const ans = lam_m >= 1
+      ? "≈ " + format_clean_double(lam_m, 2) + " m"
+      : "≈ " + format_clean_double(lam_m * 100, 2) + " cm";
+    return make_question(
+      "Sound at " + format_commas(f) + " Hz in air:\nwavelength λ?",
+      ans,
+      "λ = v_sound / f  [v_sound ≈ 340 m/s]"
+    );
+  }
+  const t = pick_random([2, 3, 4, 5, 6, 8, 10, 15]);
+  if (rand_int(0, 1) === 0) {
+    const m = 340 * t;
+    return make_question(
+      "Thunder " + t + " s after flash:\nstorm distance?",
+      "≈ " + format_clean_double(m / 1000, 2) + " km  (" + format_commas(m) + " m)",
+      "d = v_sound · t  [v_sound ≈ 340 m/s ≈ 1/3 km/s]"
+    );
+  }
+  return make_question(
+    "Echo returns in " + t + " s:\ncliff distance?",
+    "≈ " + format_commas(170 * t) + " m",
+    "Round-trip 2d = v_sound · t  ⇒  d = 170 · t"
+  );
+}
+
+const fermi_units_physics_templates = [
+  phys_unit_bridges,
+  phys_kinetic_potential,
+  phys_power_mechanics,
+  phys_density_pressure,
+  phys_thermal,
+  phys_elec_waves
+];
+
+/**
+ * @returns {math_question}
+ */
+function generate_fermi_units_physics() {
+  return pick_random(fermi_units_physics_templates)();
+}
+
+/* ============================================================================
+ * Domain Dispatch & UI Loop (1/3 Arithmetic, 1/3 Probability, 1/3 Fermi)
+ * ========================================================================== */
+
+const arithmetic_generators = [
+  generate_times_table,
+  generate_division_inverse,
+  generate_three_digit_addition,
+  generate_three_digit_subtraction
+];
+
+const probability_generators = [
+  generate_prob_rules,
+  generate_prob_bayes_odds,
+  generate_prob_ev
+];
+
+const fermi_generators = [
+  generate_fermi_exp_log,
+  generate_fermi_pct_scaling,
+  generate_fermi_combinatorics,
+  generate_fermi_rates_flows,
+  generate_fermi_units_physics
+];
+
+const domain_generators = [
+  arithmetic_generators,
+  probability_generators,
+  fermi_generators
+];
+
+/**
+ * @param {string | null} previous_prompt
+ * @returns {math_question}
+ */
+function generate_next_question(previous_prompt) {
+  let candidate = make_question("", "");
+  for (let i = 0; i < 8; i++) {
+    const domain = pick_random(domain_generators);
+    candidate = pick_random(domain)();
+    if (candidate.prompt !== previous_prompt) {
+      return candidate;
+    }
+  }
+  return candidate;
+}
+
+const prompt_el = document.getElementById("prompt");
+const reveal_el = document.getElementById("reveal");
+const answer_el = document.getElementById("answer");
+const note_el = document.getElementById("note");
+const surface_el = document.getElementById("surface");
+
+/** @type {math_question} */
+let current_question = generate_next_question(null);
+let is_answer_visible = false;
+
+/**
+ * Renders current_question and visibility state into the DOM without layout shift.
+ * @returns {void}
+ */
+function render_state() {
+  const is_short_prompt = current_question.prompt.indexOf("\n") === -1 && current_question.prompt.length <= 14;
+  const is_short_answer = current_question.answer.length <= 6;
+
+  prompt_el.textContent = current_question.prompt;
+  prompt_el.className = is_short_prompt ? "short" : "long";
+
+  answer_el.textContent = current_question.answer;
+  answer_el.className = is_short_answer ? "short" : "long";
+
+  note_el.textContent = current_question.note === "" ? "\u00A0" : current_question.note;
+  reveal_el.className = is_answer_visible ? "visible" : "";
+}
+
+/**
+ * Advances the tap/spacebar state machine: hidden -> reveal -> next question.
+ * @returns {void}
+ */
+function handle_advance() {
+  if (is_answer_visible) {
+    current_question = generate_next_question(current_question.prompt);
+    is_answer_visible = false;
+  } else {
+    is_answer_visible = true;
+  }
+  render_state();
+}
+
+surface_el.addEventListener("click", handle_advance);
+
+document.addEventListener("keydown", function (event) {
+  if (event.code === "Space" || event.key === " ") {
+    event.preventDefault();
+    if (!event.repeat) {
+      handle_advance();
+    }
+  }
+});
+
+render_state();
+</script>
 </body>
 </html>
